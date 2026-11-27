@@ -57,8 +57,9 @@ TipTop Pay card widget + invoice for ИП/ТОО; `BILLING_SIMULATOR` only in te
 1. Done 22.11: demo history is 150 days (`app/demo_history.py`: weekday rhythm, trend, paydays 10/25, KZ holidays)
    in both `seed.py` and `showcase.py` (the prod demo bakery); tests seed 42 days for speed.
    Display font is Geologica (Unbounded lacked Kazakh letters); check with `scripts/check_kazakh_glyphs.py`.
-2. Deploy (step-by-step in `docs/DEPLOYMENT.md`): Render (backend, Neon DB, `BILLING_SIMULATOR=true`, `CORS_ORIGINS` = Vercel URL) and Vercel
-   (`NEXT_PUBLIC_API_URL`, production branch `saqta_001`). Check the live site end to end.
+2. Done 27.11: moved to the user's own accounts. Repo `alisshkaa09/SaqtaFood` (git remote `origin`; the old friend's repo is
+   remote `friend`, do not push there). Site https://saqtafood.vercel.app (Vercel project `saqtafood`), API
+   https://saqta-api-hvie.onrender.com (Render Blueprint from `render.yaml`), Neon project Saqta. Steps: `docs/DEPLOYMENT.md`.
 3. Documents in `docs/competition/`: AI card (2 pages), Lean Canvas, 3+ competitors, pitch deck text (12 slides),
    scripts for the 3-min video pitch and 2-min demo video, likely jury questions with answers for the pupils.
 4. Optional: real LLM explanation (Qwen) only if hosting is free and reliable; the product must work without it.

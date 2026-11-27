@@ -23,18 +23,18 @@ which never queries the database. `/api/health` still checks the database for ma
 ## 2. Render (owner, in the Render dashboard)
 
 1. `saqta-api` → **Environment**: set `DATABASE_URL` to the Neon string. Check
-   `CORS_ORIGINS=https://saqta-batyrkekw.vercel.app`, `WORKSPACE_MODE=real`, `AUTO_SEED_DEMO=false`.
+   `CORS_ORIGINS=https://saqtafood.vercel.app`, `WORKSPACE_MODE=real`, `AUTO_SEED_DEMO=false`.
 2. **Settings → Health Check Path**: `/api/health/live`.
 3. Deploy the `main` branch. On start the container runs `alembic upgrade head` and creates
    the schema in Neon.
-4. Check `https://saqta-api.onrender.com/api/health` → `"database": "connected"`.
+4. Check `https://saqta-api-hvie.onrender.com/api/health` → `"database": "connected"`.
 5. The old Render PostgreSQL held only synthetic demo data. After step 4 succeeds it can be
    deleted or left to expire.
 
 ## 3. Vercel (owner, in the Vercel dashboard)
 
 1. Project `saqta` → **Settings → Environment Variables**:
-   `NEXT_PUBLIC_API_URL=https://saqta-api.onrender.com/api` (Production).
+   `NEXT_PUBLIC_API_URL=https://saqta-api-hvie.onrender.com/api` (Production).
 2. Confirm the Git connection deploys `main` with root directory `frontend`, then redeploy.
    On 18 November 2026 the public site still showed a build older than the 29 October refactor.
 

@@ -17,4 +17,4 @@ jobs:
     timeout-minutes: 3
     steps:
       - name: Ping liveness
-        run: curl --silent --show-error --fail --retry 4 --retry-delay 15 --max-time 60 https://saqta-api.onrender.com/api/health/live
+        run: curl --silent --show-error --fail --retry 4 --retry-delay 15 --max-time 60 https://saqta-api-hvie.onrender.com/api/health/live

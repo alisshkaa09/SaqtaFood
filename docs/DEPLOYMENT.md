@@ -9,7 +9,7 @@
 **Секреты** (строка подключения Neon, ключи TipTop, пароль SMTP) вводятся **только в панелях** Render/Vercel
 или в локальный `backend/.env` (он в `.gitignore`). Не вставляйте их в чат, код, issues и коммиты.
 
-Текущие адреса: сайт `https://saqta-batyrkekw.vercel.app`, API `https://saqta-api.onrender.com/api`.
+Текущие адреса: сайт `https://saqtafood.vercel.app`, API `https://saqta-api-hvie.onrender.com/api`.
 
 ---
 
@@ -35,12 +35,12 @@
    | `TRIAL_DAYS` | `14` |
    | `BILLING_TEST_MODE` | `true` |
    | `BILLING_SIMULATOR` | `true` (демо-оплата без денег) |
-   | `CORS_ORIGINS` | `https://saqta-batyrkekw.vercel.app` |
-   | `PUBLIC_URL` | `https://saqta-batyrkekw.vercel.app` |
+   | `CORS_ORIGINS` | `https://saqtafood.vercel.app` |
+   | `PUBLIC_URL` | `https://saqtafood.vercel.app` |
 
    Остальные (`TIPTOP_*`, `SELLER_*`, `SMTP_*`, `MAIL_FROM`) пока можно оставить пустыми.
 5. **Save, rebuild, and deploy**. При запуске контейнер сам выполнит `alembic upgrade head` и создаст таблицы в Neon.
-6. Дождитесь статуса **Live** (вкладка Events). Откройте `https://saqta-api.onrender.com/api/health` — должно быть
+6. Дождитесь статуса **Live** (вкладка Events). Откройте `https://saqta-api-hvie.onrender.com/api/health` — должно быть
    `"database":"connected"` и `"workspace_mode":"real"`.
 
 ## 3. Vercel — сайт (≈ 3 минуты + ~2 минуты сборка)
@@ -48,7 +48,7 @@
 2. **Settings → Environments → Production → Branch Tracking** → ветка **`saqta_001`** → Save.
    (В старом интерфейсе: **Settings → Git → Production Branch**.)
 3. **Settings → Build and Deployment → Root Directory** = `frontend`; Node.js Version = **24.x**.
-4. **Settings → Environment Variables** → `NEXT_PUBLIC_API_URL` = `https://saqta-api.onrender.com/api`
+4. **Settings → Environment Variables** → `NEXT_PUBLIC_API_URL` = `https://saqta-api-hvie.onrender.com/api`
    (Environment: Production и Preview) → Save.
 5. **Deployments** → у последнего деплоя ветки `saqta_001` нажмите **⋯ → Redeploy**
    (или просто сделайте push в `saqta_001`, Vercel соберёт сам).
@@ -69,7 +69,7 @@
 4. **Утром в день показа** запустите команду ещё раз: предложения Save истекают вместе со временем самовывоза.
 
 ## 5. Проверка после деплоя
-- `https://saqta-api.onrender.com/api/health` → `"status":"ok","database":"connected"`.
+- `https://saqta-api-hvie.onrender.com/api/health` → `"status":"ok","database":"connected"`.
 - Главная открывается на RU/KK/EN, заголовки на казахском — одним шрифтом.
 - Вход демо-пекарней → Forecast → «Построить прогноз»: в сравнении методов есть ридж-регрессия.
 - Save показывает предложения демо-пекарни.
