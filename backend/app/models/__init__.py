@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from sqlalchemy import JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint, text
+from sqlalchemy import JSON, BigInteger, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.config import now_utc
@@ -26,6 +26,10 @@ class BakeryLocation(TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(120))
     address: Mapped[str] = mapped_column(String(250))
     city: Mapped[str] = mapped_column(String(100), default="Астана")
+    # Set only when the operator confirms a LocationCheck.
+    lat: Mapped[float | None] = mapped_column(Float, nullable=True)
+    lng: Mapped[float | None] = mapped_column(Float, nullable=True)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Product(TimestampMixin, Base):
@@ -182,4 +186,4 @@ from app.models.billing import BillingInvoice, PasswordResetToken  # noqa: E402,
 from app.models.observations import BakePlan, ForecastObservation, ForecastRun  # noqa: E402,F401
 
 from app.models.workflows import BusinessProfile, OrderEvent  # noqa: E402,F401
-from app.models.trust import ComplaintPhoto, ErrorEvent, OrganizationApplication, SaveComplaint, SaveReview  # noqa: E402,F401
+from app.models.trust import ComplaintPhoto, ErrorEvent, LocationCheck, OrganizationApplication, SaveComplaint, SaveReview  # noqa: E402,F401

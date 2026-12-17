@@ -6,7 +6,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import aliased
 
 import test_organization_access as organization_access
-from test_organization_access import activate, catalog_history, register
+from test_organization_access import activate, catalog_history, confirm_place, register
 
 from app.core.config import now_utc, today_local
 from app.models import ForecastObservation, ForecastRun, ImportBatch, Order, OrderItem, Product, ProductionRecord, SubscriptionUsage
@@ -88,6 +88,7 @@ def test_direct_scoped_orm_scalar_alias_subquery_update_and_orderitem_ids(real_c
             changed = db.execute(update(Product).where(Product.id == (pb["id"] if owner == owner_a else pa["id"])).values(name="cross-tenant-write")).rowcount
             assert changed == 0
             db.rollback()
+    confirm_place(factory, lb["id"])
     listing = client.post("/api/listings", headers=hb, json={"product_id": pb["id"], "location_id": lb["id"], "quantity": 2,
         "discounted_price_kzt": 500, "pickup_start": (now_utc() - timedelta(minutes=1)).isoformat(), "pickup_deadline": (now_utc() + timedelta(hours=1)).isoformat(),
         "expires_at": (now_utc() + timedelta(hours=2)).isoformat()}).json()

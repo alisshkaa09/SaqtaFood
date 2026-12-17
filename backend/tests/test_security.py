@@ -32,7 +32,7 @@ PASSWORD = "test-password-long"
 
 def test_every_private_address_needs_a_session(workspace):
     client, _ = workspace
-    public = {"/api/auth/", "/api/health", "/api/market/", "/api/billing/plans", "/api/billing/tiptop/", "/api/client-errors", "/api/economics", "/api/admin"}
+    public = {"/api/auth/", "/api/health", "/api/market/", "/api/billing/plans", "/api/billing/tiptop/", "/api/client-errors", "/api/economics", "/api/admin", "/api/places/map"}
     checked = 0
     for path, methods in app.openapi()["paths"].items():
         if any(path.startswith(prefix) for prefix in public) and path not in {"/api/auth/me", "/api/auth/logout", "/api/auth/change-password"}:

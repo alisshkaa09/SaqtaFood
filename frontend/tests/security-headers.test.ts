@@ -19,10 +19,10 @@ describe('frontend security headers', () => {
     expect(result['X-Frame-Options']).toBe('DENY');
     expect(result['X-Content-Type-Options']).toBe('nosniff');
     expect(result['Referrer-Policy']).toBe('strict-origin-when-cross-origin');
-    expect(result['Permissions-Policy']).toBe('camera=(), microphone=(), geolocation=()');
+    expect(result['Permissions-Policy']).toBe('camera=(), microphone=(), geolocation=(self)');
     expect(result['Strict-Transport-Security']).toBe('max-age=31536000');
     const policy = result['Content-Security-Policy'];
-    expect(policy).toContain("connect-src 'self' https://api.example.test https://*.tiptoppay.kz");
+    expect(policy).toContain("connect-src 'self' https://api.example.test https://*.tiptoppay.kz https://tiles.openfreemap.org");
     expect(policy).toContain("script-src 'self' 'unsafe-inline' https://*.tiptoppay.kz");
     expect(policy).toContain("frame-src https://*.tiptoppay.kz");
     expect(policy).toContain("img-src 'self' data: blob: https://api.example.test");

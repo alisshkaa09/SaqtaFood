@@ -278,6 +278,7 @@ def listing_json(db: Session, row):
         "pickup_start": aware(row.pickup_start), "pickup_deadline": aware(row.pickup_deadline),
         "product_name": product.name, "category": product.category, "weight_grams": product.weight_grams,
         "location_name": location.name, "address": location.address, "city": location.city,
+        "lat": location.lat, "lng": location.lng, "address_confirmed": location.confirmed_at is not None,
         "business_name": db.get(Bakery, product.bakery_id).name, "unit": product.unit,
         "terms": row.terms, "bulk_available": row.bulk_available,
         "expires_at": aware(row.expires_at) if row.expires_at else None,

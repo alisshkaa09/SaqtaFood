@@ -27,6 +27,7 @@ from app.services.workspace import is_demo, workspace_mode
 from app.services.subscriptions import consume_forecast_quota, require_forecast_access
 from app.services.auth import require_business
 from app.services.mailer import send_email
+from app.services.places import require_confirmed_place
 
 router = APIRouter(prefix="/api")
 DB = Annotated[Session, Depends(scoped_db)]
@@ -125,7 +126,7 @@ def patch_bakery(payload: BakeryPatch, background: BackgroundTasks, db: DB):
 
 @router.get("/locations", tags=["Workspace"])
 def locations(db: DB):
-    return [{k: getattr(row, k) for k in ("id", "bakery_id", "name", "address", "city")} for row in db.scalars(select(BakeryLocation).order_by(BakeryLocation.id))]
+    return [{**{k: getattr(row, k) for k in ("id", "bakery_id", "name", "address", "city")}, "confirmed": row.confirmed_at is not None} for row in db.scalars(select(BakeryLocation).order_by(BakeryLocation.id))]
 
 
 @router.get("/settings", tags=["Workspace"])
@@ -324,6 +325,7 @@ def listings(db: DB, location_id: int | None = None, search: str = "", status: L
 def new_listing(payload: ListingCreate, db: DB):
     if payload.expires_at is None and not is_demo(db):
         raise HTTPException(422, "Укажите срок годности")
+    require_confirmed_place(db, require_row(db, BakeryLocation, payload.location_id, "Точка"))
     expire(db)
     row = create_listing(db, payload)
     db.commit()

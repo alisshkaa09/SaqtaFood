@@ -14,6 +14,8 @@ const isProduction = process.env.NODE_ENV === 'production';
 const apiOrigin = new URL(process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000/api').origin;
 // TipTop Pay card widget: its script, payment frame and API calls come from *.tiptoppay.kz.
 const payments = 'https://*.tiptoppay.kz';
+// OpenStreetMap tiles for the map of bakeries.
+const mapTiles = 'https://tiles.openfreemap.org';
 // Inline bootstrap scripts preserve Next's static pages; inline styles support charts.
 // Development alone needs eval and WebSockets for React debugging and hot reload.
 const contentSecurityPolicy = [
@@ -22,7 +24,7 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline'",
   `img-src 'self' data: blob: ${apiOrigin} ${payments}`,
   "font-src 'self' data:",
-  `connect-src 'self' ${apiOrigin} ${payments}${isProduction ? '' : ' ws: wss:'}`,
+  `connect-src 'self' ${apiOrigin} ${payments} ${mapTiles}${isProduction ? '' : ' ws: wss:'}`,
   `frame-src ${payments}`,
   "object-src 'none'",
   "base-uri 'self'",
@@ -40,7 +42,7 @@ const config: NextConfig = {
         { key: 'X-Frame-Options', value: 'DENY' },
         { key: 'X-Content-Type-Options', value: 'nosniff' },
         { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-        { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+        { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(self)' },
         ...(isProduction ? [{ key: 'Strict-Transport-Security', value: 'max-age=31536000' }] : []),
       ],
     }];

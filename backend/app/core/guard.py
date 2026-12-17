@@ -28,7 +28,7 @@ def body_limit(path: str) -> int:
     """The body is read before anyone is identified, so only upload addresses may receive files."""
     if path.startswith("/api/market/orders/") and path.endswith("/complaint"):
         return 42 * MB  # four photos of 10 MB
-    if path.startswith("/api/market/listings/") and path.endswith("/photo"):
+    if (path.startswith("/api/market/listings/") and path.endswith("/photo")) or (path.startswith("/api/places/") and path.endswith("/check")):
         return 11 * MB
     if path.startswith("/api/imports/") or path in {"/api/import", "/api/analysis/profile/inspect"}:
         return 3 * MB

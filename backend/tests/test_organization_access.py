@@ -55,6 +55,12 @@ def activate(factory, bakery_id, plan="starter", expired=False):
         db.commit()
 
 
+def confirm_place(factory, location_id):
+    with factory() as db:
+        db.get(BakeryLocation, location_id).confirmed_at = now_utc()
+        db.commit()
+
+
 def catalog_history(client, factory, owner, headers):
     # This fixture represents an operator-verified business, not self-assigned privileges.
     with factory() as db:
@@ -206,6 +212,7 @@ def test_save_orders_and_mutations_are_isolated_without_forecast_subscription(re
     pa, la = catalog_history(client, factory, a, ha)
     pb, lb = catalog_history(client, factory, b, hb)
     def listing(product, location, headers):
+        confirm_place(factory, location["id"])
         response = client.post("/api/listings", headers=headers, json={"product_id": product["id"], "location_id": location["id"], "quantity": 3,
                             "discounted_price_kzt": 500, "pickup_start": (now_utc() - timedelta(hours=1)).isoformat(), "pickup_deadline": (now_utc() + timedelta(hours=2)).isoformat(),
                             "expires_at": (now_utc() + timedelta(hours=3)).isoformat()})
@@ -276,6 +283,7 @@ def test_free_save_catalog_and_fourth_listing_do_not_require_forecast_subscripti
     assert client.patch(f"/api/products/{fourth['id']}", headers=headers, json={"is_active": False}).status_code == 200
     assert client.patch(f"/api/products/{fourth['id']}", headers=headers, json={"is_active": True}).status_code == 200
     location = client.get("/api/locations", headers=headers).json()[0]
+    confirm_place(factory, location["id"])
     production = client.post("/api/records", headers=headers, json={"kind": "production", "product_id": fourth["id"],
                              "location_id": location["id"], "date": str(today_local()), "quantity": 4})
     assert production.status_code == 201, production.text

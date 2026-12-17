@@ -49,6 +49,10 @@ Frontend (terminal 2): `cd frontend; npm install; npm run dev` → http://127.0.
   Forecast works without approval, selling in Save does not.
 - Only a buyer who collected by code can review. Complaints need a photo; expiry date and ingredients are copied into the
   order at booking (`services/trust.py`), so the seller cannot change them. Dangerous complaints pause the offer.
+- A confirmed address is required to sell (`services/places.py`, migration `f4a5b6c7d8e9`): the owner sends the point, the phone's position
+  (at most 200 m away, only the distance is stored) and a photo of the sign; the team decides on `/admin` → «Адреса». A new address is checked again.
+- The map (`frontend/src/features/places/`) is MapLibre with free OpenFreeMap tiles, no key. The worker is copied to `public/map` before dev and build.
+  A buyer's position never leaves the browser. Routes are plain links to 2GIS and Google Maps.
 - `SAVE_MIN_PARTNERS` (5) only controls the "opens soon" notice; it does not block buyers.
 - Operator steps: `docs/OPERATOR.md`. Pilot agreement: `docs/pilot/`.
 

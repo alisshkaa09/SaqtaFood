@@ -8,6 +8,7 @@ import { ProductIntro } from "@/components/product-intro";
 import { ErrorState, Field, Loading, Notice } from "@/components/ui";
 import { api, errorMessage, post, setSessionToken, useApi } from "@/lib/api";
 import { formValidationMessage } from "@/lib/validation";
+import { Addresses } from "@/features/places/address-check";
 import type { Subscription } from "@/types/access";
 import { useAccount, type Account } from "./account";
 import styles from "./account.module.css";
@@ -26,7 +27,10 @@ export function AccountPage() {
     <div className={styles.page}>
       <ProductIntro title={account.organization.name} description={account.user.email} />
       <div className={styles.columns}>
-        <Organization account={account} />
+        <div className="grid gap-14">
+          <Organization account={account} />
+          {(account.user.role === "business" || account.user.requested_role === "business") && <Addresses />}
+        </div>
         <aside className={styles.side}>
           {(account.user.role === "business" || account.user.requested_role === "business") && <ForecastAccess />}
           <Password />
@@ -48,7 +52,7 @@ function Organization({ account }: { account: Account }) {
   if (role !== "consumer") return (
     <section>
       <h2 className={styles.heading}>{t(role === "business" ? "Вы можете продавать в Save" : "Вы можете забирать еду партиями")}</h2>
-      <p className={styles.lead}>{t(role === "business" ? "Организация проверена. Размещайте остатки, отвечайте на отзывы и жалобы покупателей." : "Организация проверена. Отправляйте заявки на предложения с отметкой для благотворительности.")}</p>
+      <p className={styles.lead}>{t(role === "business" ? "Организация проверена. Подтвердите адрес ниже и размещайте остатки." : "Организация проверена. Отправляйте заявки на предложения с отметкой для благотворительности.")}</p>
       <div className="mt-6 flex flex-wrap gap-3"><Link className="btn-primary" href="/save">{t("Открыть Save")}</Link>{role === "business" && <Link className="btn-secondary" href="/forecast">{t("План выпечки")}</Link>}</div>
     </section>
   );

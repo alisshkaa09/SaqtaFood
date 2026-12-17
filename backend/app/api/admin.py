@@ -17,11 +17,11 @@ from app.core.config import aware, get_settings, now_utc
 from app.core.rate_limit import limiter, peer_key
 from app.db.session import get_db
 from app.models import (
-    ApplicationSettings, AuthUser, Bakery, BillingInvoice, ComplaintPhoto, ErrorEvent, ForecastObservation, ForecastRun,
+    ApplicationSettings, AuthUser, Bakery, BakeryLocation, BillingInvoice, ComplaintPhoto, ErrorEvent, ForecastObservation, ForecastRun, LocationCheck,
     OrganizationApplication, SaveComplaint, SaveReview, Subscription,
 )
 from app.schemas import DEMO_DOMAIN, Input, clean_email
-from app.services import billing, trust
+from app.services import billing, places, trust
 from app.services.auth import replace_password
 from app.services.mailer import send_email
 
@@ -125,6 +125,41 @@ def decide_application(application_id: int, payload: ApplicationDecision, backgr
     text = "Организация подтверждена. Теперь доступны все функции вашей роли." if payload.status == "approved" else f"Заявка отклонена. Причина: {payload.note}\nИсправьте данные и отправьте заявку ещё раз."
     background.add_task(send_email, user.email, "SaqtaFood: решение по заявке", f"{text}\n{get_settings().public_url.rstrip('/')}/account\n")
     return {"application": application_json(row, operator=True), "role": user.role}
+
+
+@router.get("/places")
+def place_checks(db: DB):
+    """Addresses waiting for a decision."""
+    rows = db.scalars(select(LocationCheck).where(LocationCheck.status == "pending").order_by(LocationCheck.id).limit(100))
+    return {"checks": [{**places.check_json(row, operator=True), "bakery_name": db.get(Bakery, row.bakery_id).name,
+                        "location_name": db.get(BakeryLocation, row.location_id).name, "neighbours": places.neighbours(db, row),
+                        "confirmed_before": db.get(BakeryLocation, row.location_id).address if db.get(BakeryLocation, row.location_id).confirmed_at else None}
+                       for row in rows]}
+
+
+@router.get("/place-photos/{check_id}")
+def place_photo(check_id: int, db: DB):
+    row = db.get(LocationCheck, check_id)
+    if row is None or row.photo is None:
+        raise HTTPException(404, "Фото не найдено")
+    return Response(row.photo, media_type="image/jpeg", headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@router.post("/places/{check_id}/decision")
+def decide_place(check_id: int, payload: ApplicationDecision, background: BackgroundTasks, db: DB):
+    row = db.scalar(select(LocationCheck).where(LocationCheck.id == check_id).with_for_update())
+    if row is None:
+        raise HTTPException(404, "Проверка не найдена")
+    if row.status != "pending":
+        raise HTTPException(409, "Решение уже принято")
+    if payload.status == "rejected" and len(payload.note) < 5:
+        raise HTTPException(422, "Напишите причину отказа: её увидит заявитель")
+    places.decide(db, row, payload.status, payload.note)
+    db.commit()
+    text = f"Адрес подтверждён: {row.address}. Он появился на карте Save." if payload.status == "approved" else f"Адрес не подтверждён. Причина: {payload.note}"
+    for email in db.scalars(select(AuthUser.email).where(AuthUser.bakery_id == row.bakery_id)):
+        background.add_task(send_email, email, "SaqtaFood: решение по адресу", f"{text}\n{get_settings().public_url.rstrip('/')}/account\n")
+    return places.check_json(row, operator=True)
 
 
 @router.get("/organizations")

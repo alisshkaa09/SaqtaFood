@@ -1,4 +1,4 @@
-export type Location = { id: number; bakery_id: number; name: string; address: string; city: string };
+export type Location = { id: number; bakery_id: number; name: string; address: string; city: string; confirmed?: boolean };
 export type Product = { id: number; name: string; category: string; unit: string; price_kzt: number; cost_kzt: number | null; weight_grams: number; is_active: boolean };
 export type ProductInput = Omit<Product, "id">;
 export type Settings = { bakery_name: string; city: string; currency: "KZT"; safety_buffer_percent: number; workspace_mode: "demo" | "real"; demo_data: boolean; data_source: string; auth_enabled: boolean };

@@ -169,6 +169,7 @@ def file_complaint(db, order, user, kind, text, photos):
 
 def suspend_seller(db, bakery_id, reason):
     """Take the seller off Save: offers closed, waiting orders cancelled, a new application is required."""
+    from app.services import places
     from app.services.marketplace import transition_order
     user = db.scalar(select(AuthUser).where(AuthUser.bakery_id == bakery_id))
     offers = list(db.scalars(select(SurplusListing.id).join(Product).where(Product.bakery_id == bakery_id, SurplusListing.status == "active")))
@@ -176,6 +177,8 @@ def suspend_seller(db, bakery_id, reason):
         pause_listing(db, listing_id)
     for order_id in list(db.scalars(select(Order.id).where(Order.bakery_id == bakery_id, Order.status.in_(["reserved", "pending"])))):
         transition_order(db, order_id, "cancel", expired=True)
+    # A seller who comes back proves the address again.
+    places.withdraw(db, bakery_id)
     if user is not None:
         user.role = user.requested_role = "consumer"
         application = db.scalar(select(OrganizationApplication).where(OrganizationApplication.bakery_id == bakery_id)

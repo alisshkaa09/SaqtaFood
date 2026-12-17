@@ -16,6 +16,7 @@ from app.db.session import Base, build_engine, get_db
 from app.main import app
 from app.models import (
     AuthUser,
+    BakeryLocation,
     ForecastObservation,
     InventorySnapshot,
     Product,
@@ -86,9 +87,17 @@ def account(workspace, name="owner", role="consumer", approve=False):
     return user, {"Authorization": "Bearer " + user["token"]}
 
 
+def confirm_place(factory, location_id):
+    """Publishing needs a checked address; tests/test_places.py goes through the real check."""
+    with factory() as db:
+        db.get(BakeryLocation, location_id).confirmed_at = now_utc()
+        db.commit()
+
+
 def listing(workspace, headers, **changes):
-    client, _ = workspace
+    client, factory = workspace
     location = client.get("/api/locations", headers=headers).json()[0]["id"]
+    confirm_place(factory, location)
     payload = {
         "name": "Fresh bread",
         "category": "Bread",

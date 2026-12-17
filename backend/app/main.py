@@ -17,6 +17,7 @@ from app.api.auth import router as auth_router
 from app.api.admin import router as admin_router
 from app.api.applications import router as applications_router
 from app.api.trust import router as trust_router
+from app.api.places import router as places_router
 from app.core.config import get_settings
 from app.core.guard import Guard
 from app.services import errors
@@ -48,6 +49,7 @@ app.include_router(admin_router)
 app.include_router(billing_router)
 app.include_router(applications_router)
 app.include_router(trust_router)
+app.include_router(places_router)
 
 
 @app.exception_handler(RequestValidationError)

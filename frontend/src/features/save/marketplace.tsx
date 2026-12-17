@@ -2,7 +2,7 @@
 import { useId, useState, type FormEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowUpRight, ChevronDown, Clock3, HeartHandshake, MapPin, Plus, Search, SlidersHorizontal } from "lucide-react";
+import { ArrowUpRight, ChevronDown, Clock3, HeartHandshake, MapPin, Plus, Search, SlidersHorizontal, X } from "lucide-react";
 import { PastryImage } from "@/components/pastry-image";
 import { pastryKindFor } from "@/lib/pastry-kind";
 import { ProductIntro } from "@/components/product-intro";
@@ -30,6 +30,7 @@ import { formValidationMessage } from "@/lib/validation";
 import { useAccount } from "@/features/account/account";
 import { OrderFeedback, SellerLine, SellerReviews, type OrderFeedbackData, type SellerTrust } from "./feedback";
 import type { Location } from "@/types/api";
+import { Nearby, OfferRoute } from "@/features/places/nearby";
 import { ALLERGENS, AllergenPicker, AllergenSummary } from "@/features/save/allergens";
 const ALLERGEN_LABELS = Object.fromEntries(ALLERGENS) as Record<string, string>;
 
@@ -82,6 +83,10 @@ type Offer = {
   photo_url: string | null;
   status: string;
   seller?: SellerTrust;
+  location_id?: number;
+  lat?: number | null;
+  lng?: number | null;
+  address_confirmed?: boolean;
 };
 type Order = OrderFeedbackData & {
   id: number;
@@ -138,7 +143,8 @@ export default function Marketplace() {
 function MarketplaceContent() {
   const { t, money, pickupTime, number } = useI18n();
   const { account, open } = useAccount();
-  const [view, setView] = useState<"offers" | "orders" | "manage">("offers");
+  const [view, setView] = useState<"offers" | "map" | "orders" | "manage">("offers");
+  const [place, setPlace] = useState<{ id: number; name: string } | null>(null);
   const [search, setSearch] = useState(""),
     [category, setCategory] = useState(""),
     [city, setCity] = useState(""),
@@ -176,6 +182,7 @@ function MarketplaceContent() {
   const catalog = useApi<Offer[]>("/market/listings");
   const market = useApi<{ open: boolean }>("/market/status");
   const visibleOffers = (offers.data ?? []).filter((offer) => view !== "offers" || (
+    (!place || offer.location_id === place.id) &&
     (!onlyFree || offer.terms === "free") &&
     (pickupNow === null || (new Date(offer.pickup_start).getTime() <= pickupNow && new Date(offer.pickup_deadline).getTime() > pickupNow))
   )).sort((left, right) => {
@@ -274,6 +281,7 @@ function MarketplaceContent() {
           {(
             [
               "offers",
+              "map",
               "orders",
               ...(account?.user.role === "business" ? ["manage"] : []),
             ] as const
@@ -283,14 +291,16 @@ function MarketplaceContent() {
               aria-pressed={view === item}
               className={view === item ? "btn-primary" : "btn-secondary"}
               onClick={() =>
-                item === "offers"
-                  ? setView("offers")
+                item === "offers" || item === "map"
+                  ? setView(item)
                   : protectedView(item as "orders" | "manage")
               }
             >
               {t(
                 item === "offers"
                   ? "Предложения"
+                  : item === "map"
+                    ? "На карте"
                   : item === "orders"
                     ? "Мои заявки"
                     : "Мои предложения",
@@ -390,6 +400,7 @@ function MarketplaceContent() {
               setCharity(false);
               setOnlyFree(false);
               setPickupNow(null);
+              setPlace(null);
             }}
           >
             {t("Сбросить фильтры")}
@@ -398,7 +409,8 @@ function MarketplaceContent() {
           </details>
         </div>
       )}
-      {view !== "orders" && (
+      {view === "map" && <Nearby showOffers={(next) => { setPlace({ id: next.id, name: next.business_name }); setView("offers"); }} />}
+      {view !== "orders" && view !== "map" && (
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="space-y-3">
             {view === "offers" && <div role="group" aria-label={t("Быстрые фильтры предложений")} className="flex flex-wrap gap-2">
@@ -407,6 +419,7 @@ function MarketplaceContent() {
                 { label: "Скидка от 50%", active: discount === "50", toggle: () => setDiscount((current) => current === "50" ? "" : "50") },
                 { label: "Можно забрать сейчас", active: pickupNow !== null, toggle: () => setPickupNow((current) => current === null ? Date.now() : null) },
               ].map((filter) => <button key={filter.label} type="button" aria-pressed={filter.active} onClick={filter.toggle} className={filter.active ? "btn-primary !px-3 !py-2 !text-sm" : "btn-secondary !px-3 !py-2 !text-sm"}>{t(filter.label)}</button>)}
+              {place && <button type="button" className="btn-primary !px-3 !py-2 !text-sm" aria-label={`${place.name}: ${t("убрать фильтр")}`} onClick={() => setPlace(null)}>{place.name} <X size={15} aria-hidden="true" /></button>}
             </div>}
             {!offers.loading && !offers.error && <p role="status" className="text-sm text-muted">{t("Найдено предложений")}: {number(visibleOffers.length)}</p>}
           </div>
@@ -433,7 +446,7 @@ function MarketplaceContent() {
           <button type="button" className="btn-secondary" onClick={orders.reload}>{t("Обновить заявки")}</button>
         </div>
       )}
-      {view !== "orders" ? (
+      {view === "map" ? null : view !== "orders" ? (
         offers.error ? (
           <ErrorState error={offers.error} retry={offers.reload} />
         ) : offers.loading ? (
@@ -744,6 +757,7 @@ function Reservation({
         <p className="muted text-sm">
           {offer.business_name} · {offer.address}
         </p>
+        <OfferRoute offer={offer} />
         <SellerReviews trust={offer.seller} />
         {offer.description && (
           <p className="text-sm leading-7">{offer.description}</p>
@@ -893,6 +907,7 @@ function Reservation({
 }
 function Publish({ close }: { close: () => void }) {
   const { t } = useI18n();
+  const { account } = useAccount();
   const locations = useApi<Location[]>("/locations");
   const [terms, setTerms] = useState("discounted"),
     [pending, setPending] = useState(false),
@@ -1049,6 +1064,9 @@ function Publish({ close }: { close: () => void }) {
           ))}
         </select>
       </Field>
+      {locations.data?.some((l) => l.confirmed === false) && !account?.user.email.endsWith("@demo.saqta.test") && (
+        <p className="text-sm leading-relaxed text-muted">{t("Продавать можно только с подтверждённым адресом.")} <Link href="/account#address" className="font-semibold text-accent underline underline-offset-4">{t("Подтвердить адрес")}</Link></p>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-2 sm:col-span-2">
           <p className="label">{t("Быстро заполнить время выдачи")}</p>

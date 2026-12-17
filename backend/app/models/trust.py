@@ -1,7 +1,7 @@
 """Organization applications, buyer reviews, complaints with evidence, and the error journal."""
 from datetime import datetime
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, LargeBinary, String, Text
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Float, ForeignKey, Integer, LargeBinary, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.session import Base
@@ -28,6 +28,26 @@ class OrganizationApplication(TimestampMixin, Base):
     __table_args__ = (CheckConstraint("role IN ('business','charity')", name="application_role_valid"),
                       CheckConstraint("legal_form IN ('ip','too','self','fund','other')", name="application_form_valid"),
                       CheckConstraint("status IN ('pending','approved','rejected')", name="application_status_valid"))
+
+
+class LocationCheck(TimestampMixin, Base):
+    """A bakery proves its address from the place itself; the operator decides."""
+    __tablename__ = "location_checks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    bakery_id: Mapped[int] = mapped_column(ForeignKey("bakeries.id"), index=True)
+    location_id: Mapped[int] = mapped_column(ForeignKey("bakery_locations.id"), index=True)
+    address: Mapped[str] = mapped_column(String(250))
+    city: Mapped[str] = mapped_column(String(100))
+    lat: Mapped[float] = mapped_column(Float)
+    lng: Mapped[float] = mapped_column(Float)
+    distance_m: Mapped[int] = mapped_column(Integer)
+    accuracy_m: Mapped[int] = mapped_column(Integer)
+    # Removed after the decision.
+    photo: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    status: Mapped[str] = mapped_column(String(10), default="pending", index=True)
+    note: Mapped[str] = mapped_column(String(500), default="")
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (CheckConstraint("status IN ('pending','approved','rejected')", name="location_check_status_valid"),)
 
 
 class SaveReview(TimestampMixin, Base):

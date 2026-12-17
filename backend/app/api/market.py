@@ -19,6 +19,7 @@ from app.schemas import Allergen, ContactConsent, Input, ListingCreate, ListingP
 from app.services.auth import authenticated_user, require_business
 from app.services.inventory import create_record
 from app.services.photos import normalize_photo
+from app.services.places import require_confirmed_place
 from app.services.marketplace import (
     create_listing,
     create_order,
@@ -146,7 +147,7 @@ class Publish(Input):
 @router.post("/listings", status_code=201)
 def publish(payload: Publish, db: Scoped):
     require_business(db)
-    require_row(db, BakeryLocation, payload.location_id, "Точка")
+    require_confirmed_place(db, require_row(db, BakeryLocation, payload.location_id, "Точка"))
     product = Product(
         bakery_id=db.info["bakery_id"],
         name=payload.name,

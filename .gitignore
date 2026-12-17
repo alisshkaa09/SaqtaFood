@@ -23,6 +23,7 @@ frontend/out/
 frontend/coverage/
 frontend/tsconfig.tsbuildinfo
 frontend/public/docs/
+frontend/public/map/
 *.log
 artifacts/
 # Private bakery research and operational data never belongs in public builds.
