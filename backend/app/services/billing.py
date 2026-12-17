@@ -213,14 +213,14 @@ def verify_signature(raw: bytes, headers) -> bool:
     if not secret:
         return False
 
-    def digest(message: bytes) -> str:
-        return base64.b64encode(hmac.new(secret.encode(), message, hashlib.sha256).digest()).decode()
+    def digest(message: bytes) -> bytes:
+        return base64.b64encode(hmac.new(secret.encode(), message, hashlib.sha256).digest())
 
     plain = headers.get("content-hmac")
     decoded = headers.get("x-content-hmac")
-    if plain and hmac.compare_digest(plain, digest(raw)):
+    if plain and hmac.compare_digest(plain.encode(), digest(raw)):
         return True
-    if decoded and hmac.compare_digest(decoded, digest(unquote_plus(raw.decode("utf-8", "replace")).encode())):
+    if decoded and hmac.compare_digest(decoded.encode(), digest(unquote_plus(raw.decode("utf-8", "replace")).encode())):
         return True
     return False
 
@@ -247,7 +247,7 @@ def cancel_recurring(db, sub: Subscription):
 
 
 def find_invoice(db, number) -> BillingInvoice | None:
-    return db.scalar(select(BillingInvoice).where(BillingInvoice.number == str(number or "")))
+    return db.scalar(select(BillingInvoice).where(BillingInvoice.number == str(number or "")).with_for_update())
 
 
 def notified_invoice(db, data: dict) -> BillingInvoice | None:
@@ -263,14 +263,31 @@ def check_notification(db, data: dict) -> int:
     if data.get("AccountId") != f"bakery-{row.bakery_id}":
         return 11
     try:
-        amount_ok = round(float(data.get("Amount", 0))) == row.amount_kzt and data.get("Currency", "KZT") == "KZT"
-    except ValueError:
+        amount_ok = abs(float(data.get("Amount", 0)) - row.amount_kzt) < 0.01 and data.get("Currency", "KZT") == "KZT"
+    except (TypeError, ValueError):
         amount_ok = False
     if not amount_ok:
         return 12
     if row.status != "pending":
         return 13
     return 0
+
+
+def paid_in_full(data: dict, amount_kzt: int) -> bool:
+    try:
+        amount = float(data.get("Amount", ""))
+    except (TypeError, ValueError):
+        return False
+    return abs(amount - amount_kzt) < 0.01 and data.get("Currency", "KZT") == "KZT" and data.get("Status", "Completed") == "Completed"
+
+
+def wrong_payment(tx: str, what: str):
+    """The money may have been taken, so a person has to look."""
+    log.error("TipTop Pay notification does not match %s: tx=%s", what, tx)
+    settings = get_settings()
+    if settings.operator_email:
+        send_email(settings.operator_email, "SaqtaFood: оплата не совпала со счётом",
+                   f"Платёж {tx} не совпал: {what}. Тариф не включён. Проверьте его в кабинете TipTop Pay.\n")
 
 
 def pay_notification(db, data: dict):
@@ -280,6 +297,8 @@ def pay_notification(db, data: dict):
     row = notified_invoice(db, data)
     sub_id = str(data.get("SubscriptionId") or "")
     if row is not None and row.status != "paid":
+        if row.method != "card" or data.get("AccountId", f"bakery-{row.bakery_id}") != f"bakery-{row.bakery_id}" or not paid_in_full(data, row.amount_kzt):
+            return wrong_payment(tx, f"счёт {row.number}")
         mark_paid(db, row, tx_id=tx or None)
         if sub_id and row.auto_renew:
             sub = db.scalar(select(Subscription).where(Subscription.bakery_id == row.bakery_id))
@@ -293,6 +312,8 @@ def pay_notification(db, data: dict):
     owner = db.scalar(select(AuthUser).where(AuthUser.bakery_id == sub.bakery_id))
     bakery = db.get(Bakery, sub.bakery_id)
     places = sub.locations or 1
+    if not paid_in_full(data, price_kzt(1, places)):
+        return wrong_payment(tx, f"автопродление организации {sub.bakery_id}")
     row = BillingInvoice(bakery_id=sub.bakery_id, number=f"tmp-{tx}", plan=PLAN, months=1, locations=places,
                          amount_kzt=price_kzt(1, places),
                          method="card", status="pending", auto_renew=True, payer_name=bakery.name if bakery else "",

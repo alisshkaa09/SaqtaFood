@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.rate_limit import limiter, peer_key
 from app.db.session import get_db, scoped_db
 from app.models import BakeryLocation, BillingInvoice, Subscription
-from app.schemas import Input
+from app.schemas import Input, clean_email
 from app.services import billing
 
 router = APIRouter(prefix="/api/billing", tags=["Billing"])
@@ -39,10 +39,7 @@ class CheckoutRequest(Input):
     @field_validator("payer_email")
     @classmethod
     def valid_email(cls, value):
-        value = value.strip().casefold()
-        if value.count("@") != 1 or "." not in value.rsplit("@", 1)[-1] or any(char.isspace() for char in value):
-            raise ValueError("Укажите корректный email")
-        return value
+        return clean_email(value)
 
 
 class AutoRenewRequest(Input):
@@ -64,6 +61,10 @@ def plans():
 def checkout(payload: CheckoutRequest, request: Request, db: ScopedDB):
     bakery_id = owner_only(db)
     limiter.check("checkout", f"{bakery_id}:{peer_key(request)}", limit=20, window=3600)
+    if payload.method == "transfer":
+        # The invoice is sent to the address from the form, which may belong to somebody else.
+        limiter.check("invoice-owner", str(bakery_id), limit=10, window=86_400)
+        limiter.check("invoice-email", payload.payer_email, limit=5, window=86_400)
     existing = db.scalar(select(func.count()).select_from(BakeryLocation)) or 1
     if payload.locations < existing:
         raise HTTPException(422, f"У организации {existing} точек: оплатите не меньше {existing}.")

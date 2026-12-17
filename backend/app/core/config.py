@@ -22,10 +22,21 @@ class Settings(BaseSettings):
     auth_session_hours: int = 168
     auth_registration_enabled: bool = True
     admin_token: str = Field(default="", repr=False)
+    # Applications, complaints and new server errors are reported to this address.
+    operator_email: str = ""
+    # Shown to people who cannot get in, e.g. a phone, email or messenger link of the team.
+    support_contact: str = ""
+    # Save starts for buyers when this many real sellers are approved.
+    save_min_partners: int = Field(default=5, ge=0, le=1000)
+    # Header with the visitor address set by the hosting proxy (Render: CF-Connecting-IP).
+    # Empty = trust only the direct connection.
+    client_ip_header: str = ""
     rate_limit_enabled: bool = True
     rate_limit_max_keys: int = Field(default=10_000, ge=1, le=1_000_000)
     rate_limit_pickup_max_attempts: int = Field(default=5, ge=1, le=100)
     rate_limit_pickup_window_seconds: int = Field(default=300, ge=1, le=86_400)
+    # All requests of one visitor address.
+    requests_per_minute: int = Field(default=600, ge=10, le=100_000)
     login_max_attempts: int = Field(default=10, ge=1, le=10_000)
     login_window_seconds: int = Field(default=300, ge=1, le=86_400)
     register_max_attempts: int = Field(default=5, ge=1, le=10_000)

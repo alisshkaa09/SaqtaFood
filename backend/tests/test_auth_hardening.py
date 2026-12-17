@@ -60,7 +60,7 @@ def test_pending_approval_and_role_validation(access_client):
     pending = client.get("/api/admin/pending", headers=ADMIN)
     assert pending.status_code == 200
     assert {row["email"] for row in pending.json()["users"]} == {"owner@example.com", "charity@example.com"}
-    assert all(set(row) == {"id", "email", "bakery_name", "role", "requested_role"} for row in pending.json()["users"])
+    assert all(set(row) == {"id", "email", "bakery_name", "role", "requested_role", "registered_at", "application"} for row in pending.json()["users"])
     invalid = client.post("/api/admin/approve", headers=ADMIN, json={"email": "owner@example.com", "role": "admin"})
     assert invalid.status_code == 422
     with factory() as db:
@@ -146,7 +146,12 @@ def test_login_email_budget_shared_between_peers(access_client, monkeypatch, ema
     monkeypatch.setattr(get_settings(), "login_max_attempts", 1)
     payload = {"email": "missing@example.com", "password": "long-wrong-password"}
     assert client.post("/api/auth/login", json=payload).status_code == 401
-    with TestClient(app, client=("192.0.2.1", 50000)) as other_peer:
+    # One address cannot lock the owner out, three addresses together reach the limit of the email.
+    for peer, expected in (("192.0.2.1", 401), ("192.0.2.2", 401), ("192.0.2.3", 429)):
+        with TestClient(app, client=(peer, 50000)) as other_peer:
+            response = other_peer.post("/api/auth/login", json={**payload, "email": email.strip()})
+            assert response.status_code == expected
+    with TestClient(app, client=("192.0.2.4", 50000)) as other_peer:
         assert other_peer.post("/api/auth/login", json={**payload, "email": email}).status_code == 429
 
 
@@ -160,10 +165,12 @@ def test_rate_limiter_window_capacity_hashes_and_disable(monkeypatch):
         limiter.check("login", "private@example.com", limit=1, window=10)
     assert blocked.value.status_code == 429 and blocked.value.headers["Retry-After"] == "10"
     limiter.check("login", "second", limit=1, window=10)
-    with pytest.raises(HTTPException):
-        limiter.check("login", "third", limit=1, window=10)
+    # A full table forgets the oldest visitor; a stranger cannot close the door for everybody.
+    limiter.check("login", "third", limit=1, window=10)
     assert len(limiter._buckets) == 2
-    now[0] = 10.0
+    with pytest.raises(HTTPException):
+        limiter.check("login", "second", limit=1, window=10)
+    now[0] = 20.0
     limiter.check("login", "third", limit=1, window=10)
     assert len(limiter._buckets) == 1
     monkeypatch.setattr(get_settings(), "rate_limit_enabled", False)

@@ -34,15 +34,15 @@ const SECTIONS: { title: string; text: string[] }[] = [
 
 export function AiDocument() {
   const { t } = useI18n();
-  return <article className="mx-auto max-w-3xl space-y-7 text-sm leading-7 text-[#3F4E45]">
+  return <article className="mx-auto max-w-3xl space-y-7 text-sm leading-7 text-muted">
     <header>
       <h1 className="page-title">{t("Как работает ИИ в SaqtaFood")}</h1>
       <p className="muted mt-3">{t("Коротко и честно: что считает модель, на каких данных, насколько точно и где решает человек.")}</p>
     </header>
     {SECTIONS.map(section => <section key={section.title}>
-      <h2 className="text-base font-semibold text-[#123C2F]">{t(section.title)}</h2>
+      <h2 className="text-base font-semibold text-strong">{t(section.title)}</h2>
       {section.text.map(text => <p key={text} className="mt-2">{t(text)}</p>)}
     </section>)}
-    <p><Link href="/forecast" className="font-semibold text-[#237A57] underline underline-offset-2">{t("Попробовать прогноз")}</Link></p>
+    <p><Link href="/forecast" className="font-semibold text-accent underline underline-offset-2">{t("Попробовать прогноз")}</Link></p>
   </article>;
 }

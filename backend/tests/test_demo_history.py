@@ -18,10 +18,13 @@ from app.showcase import history_csv
 def test_kz_holidays_include_fixed_and_movable_days():
     days = kz_holidays(2026)
     for expected in [date(2026, 1, 1), date(2026, 3, 8), date(2026, 3, 22), date(2026, 5, 1), date(2026, 5, 7),
-                     date(2026, 5, 9), date(2026, 7, 6), date(2026, 8, 30), date(2026, 10, 25), date(2026, 12, 16),
+                     date(2026, 5, 9), date(2026, 7, 6), date(2026, 10, 25), date(2026, 12, 16),
                      date(2026, 5, 27)]:
         assert expected in days
     assert date(2026, 4, 14) not in days
+    # Constitution Day: 30 August until 2025, 15 March from 2027.
+    assert date(2025, 8, 30) in kz_holidays(2025) and date(2027, 3, 15) in kz_holidays(2027)
+    assert not {date(2026, 8, 30), date(2026, 3, 15)} & days
 
 
 def test_demand_factor_has_holiday_eve_and_payday_peaks():

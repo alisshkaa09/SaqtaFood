@@ -14,8 +14,10 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.models import BakeryLocation, ForecastObservation, ImportBatch, ImportFingerprint, Product
+from app.services.inventory import MAX_PRODUCTS
 from app.services.data_import import (
     ALIASES,
+    Catalog,
     classification,
     guard_origin,
     integer,
@@ -100,6 +102,7 @@ def prepare_observations(db, content, filename, options):
         db.scalars(select(Product).where(Product.bakery_id == settings.bakery_id, Product.is_active.is_(True)))
     )
     locations = list(db.scalars(select(BakeryLocation).where(BakeryLocation.bakery_id == settings.bakery_id)))
+    products, places = Catalog(products), Catalog(locations)
     if "product" not in mapping and options.default_product_id is None:
         header_errors.append(
             {"row": 1, "field": "product", "message": "Сопоставьте товар/SKU или выберите товар по умолчанию"}
@@ -141,18 +144,21 @@ def prepare_observations(db, content, filename, options):
                 product = resolve(get("product"), options.default_product_id, products, "Товар")
             except ValueError:
                 name = text(get("product"))
-                matches = [p for p in products if key(p.name) == key(name)]
-                if not options.create_products or not name or name.isdecimal() or matches or len(name) > 120:
+                if not options.create_products or not name or name.isdecimal() or key(name) in products.names or len(name) > 120:
                     raise
                 if key(name) not in new_products:
+                    if len(products.ids) + len(new_products) >= MAX_PRODUCTS:
+                        raise ValueError(f"В каталоге может быть не больше {MAX_PRODUCTS} товаров")
                     unit = text(get("unit")) or options.default_unit
                     if not unit:
                         raise ValueError("Для нового товара укажите единицу в файле или выберите её явно")
+                    if len(unit) > 20:
+                        raise ValueError("Единица нового товара длиннее 20 символов")
                     new_products[key(name)] = SimpleNamespace(
-                        id=-(len(new_products) + 1), name=name, unit=unit, category=text(get("category")) or "Другое"
+                        id=-(len(new_products) + 1), name=name, unit=unit, category=text(get("category"))[:60] or "Другое"
                     )
                 product = new_products[key(name)]
-            location = resolve(get("location"), default_location, locations, "Филиал")
+            location = resolve(get("location"), default_location, places, "Филиал")
             if text(get("unit")) and unit_key(get("unit")) != unit_key(product.unit):
                 raise ValueError(
                     "Единица не совпадает с каталогом; автоматическое преобразование единиц не выполняется"
@@ -177,7 +183,7 @@ def prepare_observations(db, content, filename, options):
             if sold > 100_000:
                 warnings.append(f"Строка {number}: необычно большое количество; проверьте единицы измерения.")
             context = {
-                field: text(get(field))
+                field: text(get(field))[:120]
                 for field in ("category", "discount", "weather", "holiday", "weekday")
                 if text(get(field))
             }
@@ -352,13 +358,15 @@ def commit_observations(db, content, filename, options, preview_token, confirm):
         from datetime import date
 
         product_ids = {}
-        for item in response.get("new_products", []):
+        names = set()
+        if response.get("new_products"):
             # Lock the organization while introducing catalog names, so two imports cannot race.
             from app.models import Bakery
 
             db.scalar(select(Bakery).where(Bakery.id == settings.bakery_id).with_for_update())
-            existing = next((p for p in db.scalars(select(Product)) if key(p.name) == key(item["name"])), None)
-            if existing:
+            names = {key(name) for name in db.scalars(select(Product.name))}
+        for item in response.get("new_products", []):
+            if key(item["name"]) in names:
                 raise HTTPException(409, "Каталог изменился. Повторите предпросмотр")
             product = Product(
                 bakery_id=settings.bakery_id,
@@ -371,12 +379,14 @@ def commit_observations(db, content, filename, options, preview_token, confirm):
             db.add(product)
             db.flush()
             product_ids[item["id"]] = product.id
+        observations = []
         for entry in ready:
             fields = {**entry["record"], "date": date.fromisoformat(entry["record"]["date"])}
             fields["product_id"] = product_ids.get(fields["product_id"], fields["product_id"])
-            observation = ForecastObservation(**fields, batch_id=batch.id, source_row=entry["row"])
-            db.add(observation)
-            db.flush()
+            observations.append(ForecastObservation(**fields, batch_id=batch.id, source_row=entry["row"]))
+        db.add_all(observations)
+        db.flush()
+        for entry, observation in zip(ready, observations, strict=True):
             db.add(
                 ImportFingerprint(
                     bakery_id=settings.bakery_id,

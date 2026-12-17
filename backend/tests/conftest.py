@@ -11,10 +11,19 @@ from app.seed import seed_database
 
 @pytest.fixture(autouse=True)
 def reset_request_limits():
+    from app.core.guard import traffic
     from app.core.rate_limit import limiter
     limiter.reset()
+    traffic.reset()
     yield
     limiter.reset()
+
+
+@pytest.fixture(autouse=True)
+def no_error_journal(monkeypatch):
+    """Tests never write to the developer's own database."""
+    from app.services import errors
+    monkeypatch.setattr(errors, "record_error", lambda *args: False)
 
 
 @pytest.fixture

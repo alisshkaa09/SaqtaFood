@@ -53,7 +53,7 @@ describe("Forecast pricing and payment", () => {
     panel();
     expect(await screen.findByRole("heading", { name: "Тариф и оплата" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Открыть SaqtaFood Save/ })).toHaveAttribute("href", "/save");
-    expect(await screen.findByText(/^Пробный период до \d/, { selector: "p.text-base" })).toBeInTheDocument();
+    expect(await screen.findByText(/^Пробный период до \d/, { selector: "b" })).toBeInTheDocument();
     expect(screen.getAllByText("ПРОБНЫЙ").length).toBeGreaterThan(0);
   });
 
@@ -135,7 +135,7 @@ describe("Forecast pricing and payment", () => {
   it("renders a printable invoice with seller requisites", async () => {
     stub(true, path => path === "/api/billing/invoices/SF-2026-00007" ? new Response(JSON.stringify(invoice())) : undefined);
     render(<InvoiceDocument />);
-    const doc = await screen.findByRole("article", { name: "Счёт SF-2026-00007" });
+    const doc = await screen.findByRole("article", { name: "Счёт № SF-2026-00007" });
     expect(within(doc).getByText(/Счёт на оплату № SF-2026-00007/)).toBeInTheDocument();
     expect(within(doc).getByText("KZ00TEST")).toBeInTheDocument();
     expect(within(doc).getByText(/Итого: 300\s000,00 ₸/)).toBeInTheDocument();

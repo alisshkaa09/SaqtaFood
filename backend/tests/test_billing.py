@@ -366,3 +366,33 @@ def test_analysis_runs_need_a_plan_and_count_quota(env):
     assert blocked.status_code == 402 and "Тариф и оплата" in blocked.json()["detail"]
     _, buyer = register(client, "buyer", role="consumer")
     assert client.post("/api/analysis/runs", headers=buyer, json={}).status_code == 402
+
+
+def test_a_payment_that_does_not_match_the_invoice_switches_nothing_on(env):
+    client, factory, s, mp = env
+    owner, h = register(client)
+    card_on(s, mp)
+    mp.setattr(s, "operator_email", "team@example.test")
+    body = {"months": 12, "method": "card", "payer_name": "Пекарня", "payer_email": "card@example.test", "auto_renew": True}
+    number = client.post("/api/billing/checkout", headers=h, json=body).json()["invoice"]["number"]
+    right = {"InvoiceId": number, "AccountId": f"bakery-{owner['organization']['id']}", "Amount": "150000.00", "Currency": "KZT", "Status": "Completed", "SubscriptionId": "sc_1"}
+    for index, wrong in enumerate(({"Amount": "1"}, {"Amount": "149999.6"}, {"Amount": "nan"}, {"Currency": "RUB"}, {"Status": "Declined"}, {"AccountId": "bakery-999"})):
+        assert signed(client, "pay", {**right, **wrong, "TransactionId": f"bad-{index}"}).json() == {"code": 0}
+        assert sub_of(factory, owner["organization"]["id"]).is_trial and "не совпал" in OUTBOX[-1]["text"]
+    signed(client, "pay", {**right, "TransactionId": "good"})
+    sub = sub_of(factory, owner["organization"]["id"])
+    assert not sub.is_trial
+    # The monthly charge is checked as well.
+    signed(client, "pay", {**right, "Amount": "1", "TransactionId": "cheap-month"})
+    assert sub_of(factory, owner["organization"]["id"]).expires_at == sub.expires_at
+
+
+def test_invoices_cannot_be_used_to_spam_a_stranger(env):
+    client, _, s, mp = env
+    _, h = register(client)
+    seller_on(s, mp)
+    body = {"months": 1, "method": "transfer", "payer_name": "Нан\r\nBcc: x", "payer_email": "stranger@example.test"}
+    codes = [client.post("/api/billing/checkout", headers=h, json=body).status_code for _ in range(6)]
+    assert codes == [201] * 5 + [429]
+    for address in ("a@b.kz, c@d.kz", "a@b.kz\r\nBcc: c@d.kz", "<a@b.kz>", "a@b", "\"x\"@b.kz"):
+        assert client.post("/api/billing/checkout", headers=h, json={**body, "payer_email": address}).status_code == 422

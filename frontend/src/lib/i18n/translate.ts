@@ -12,6 +12,8 @@ export function isLanguage(value: unknown): value is Language { return value ===
 const normalize = (text: string) => text.trim().replace(/\s+/g, ' ');
 const normalizeCatalog = (catalog: Record<string, string>) => Object.fromEntries(Object.entries(catalog).map(([key, value]) => [normalize(key), value]));
 const dictionaries: Record<'en' | 'kk', Record<string, string>> = { en: normalizeCatalog(en), kk: normalizeCatalog(kk) };
+// Titles pass through t() on the page and again inside a component: a finished translation must stay as it is.
+const finished = { en: new Set(Object.values(dictionaries.en)), kk: new Set(Object.values(dictionaries.kk)) };
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // Legacy API messages include interpolated values. Match complete message templates,
 // never replace words inside bakery names, descriptions, or other user content.
@@ -27,7 +29,7 @@ export function translateText(text: string, language: Language, depth = 0): stri
   const dictionary = dictionaries[language];
   const trimmed = normalize(text);
   let translated = Object.hasOwn(dictionary, trimmed) ? dictionary[trimmed] : undefined;
-  if (!translated && !/[\u0400-\u04ff]/.test(trimmed)) return text;
+  if (!translated && (!/[\u0400-\u04ff]/.test(trimmed) || finished[language].has(trimmed))) return text;
   if (!translated) {
     for (const pattern of patterns) {
       const match = pattern.regex.exec(trimmed);
@@ -53,6 +55,8 @@ export function translate<T>(value: T, language: Language): T {
 // Some WebKit installations fall back to numeric M01…M12 labels for Kazakh.
 // Explicit month names keep the interface readable on those browsers as well.
 const kazakhMonths = ['қаң.', 'ақп.', 'нау.', 'сәу.', 'мам.', 'мау.', 'шіл.', 'там.', 'қыр.', 'қаз.', 'қар.', 'жел.'];
+const kazakhMonthNames = ['қаңтар', 'ақпан', 'наурыз', 'сәуір', 'мамыр', 'маусым', 'шілде', 'тамыз', 'қыркүйек', 'қазан', 'қараша', 'желтоқсан'];
+const kazakhWeekdays = [['жс', 'жексенбі'], ['дс', 'дүйсенбі'], ['сс', 'сейсенбі'], ['ср', 'сәрсенбі'], ['бс', 'бейсенбі'], ['жм', 'жұма'], ['сб', 'сенбі']];
 function kazakhDate(value: string, withTime = false): string {
   const date = new Date(value.includes('T') ? value : value + 'T12:00:00');
   const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Almaty', day: 'numeric', month: 'numeric', ...(withTime ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' as const } : {}) }).formatToParts(date);
@@ -68,6 +72,9 @@ export function formatters(language: Language) {
     number,
     money: (value: number) => `${number(value)} ₸`,
     dateLabel: (value: string) => language === 'kk' ? kazakhDate(value) : new Date(value.includes('T') ? value : value + 'T12:00:00').toLocaleDateString(locale, { day: 'numeric', month: 'short' }),
+    /** Day of the week for a plain ISO date. */
+    weekday: (value: string) => { const date = new Date(`${value}T12:00:00`); return language === 'kk' ? kazakhWeekdays[date.getDay()][0] : date.toLocaleDateString(locale, { weekday: 'short' }); },
+    longDate: (value: string) => { const date = new Date(`${value}T12:00:00`); return language === 'kk' ? `${kazakhWeekdays[date.getDay()][1]}, ${date.getDate()} ${kazakhMonthNames[date.getMonth()]}` : date.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' }); },
     pickupTime: (value: string) => language === 'kk' ? kazakhDate(value, true) : new Date(value).toLocaleString(locale, { timeZone: 'Asia/Almaty', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }),
     tiynMoney: (value: number) => new Intl.NumberFormat(numericLocale, { minimumFractionDigits: value % 100 ? 2 : 0, maximumFractionDigits: 2 }).format(value / 100) + ' ₸',
   };

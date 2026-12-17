@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import today_local
+from app.core.heavy import one_at_a_time
 from app.db.session import scoped_db
 from app.models import ApplicationSettings, ForecastRun
 from app.schemas import Input
@@ -27,7 +28,7 @@ class ForecastRunRequest(Input):
     idempotency_key: str | None = Field(default=None, min_length=8, max_length=120, pattern=r"^[A-Za-z0-9_-]+$")
 
 
-@router.post("/forecast-runs", status_code=201)
+@router.post("/forecast-runs", status_code=201, dependencies=[Depends(one_at_a_time)])
 def create_forecast_run(payload: ForecastRunRequest, db: DB):
     require_forecast_access(db)
     if not 1 <= (payload.target_date - today_local()).days <= 90:

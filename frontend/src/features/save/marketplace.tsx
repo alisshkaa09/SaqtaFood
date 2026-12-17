@@ -1,20 +1,14 @@
 "use client";
 import { useId, useState, type FormEvent } from "react";
 import Image from "next/image";
-import {
-  ArrowUpRight,
-  Clock3,
-  HeartHandshake,
-  MapPin,
-  Plus,
-  Search,
-  ShoppingBag,
-} from "lucide-react";
+import Link from "next/link";
+import { ArrowUpRight, ChevronDown, Clock3, HeartHandshake, MapPin, Plus, Search, SlidersHorizontal } from "lucide-react";
+import { PastryImage } from "@/components/pastry-image";
+import { pastryKindFor } from "@/lib/pastry-kind";
 import { ProductIntro } from "@/components/product-intro";
 import { LegalConsent } from "@/components/legal-consent";
 import { useI18n } from "@/components/language-provider";
 import {
-  Badge,
   Card,
   Empty,
   ErrorState,
@@ -34,6 +28,7 @@ import {
 } from "@/lib/api";
 import { formValidationMessage } from "@/lib/validation";
 import { useAccount } from "@/features/account/account";
+import { OrderFeedback, SellerLine, SellerReviews, type OrderFeedbackData, type SellerTrust } from "./feedback";
 import type { Location } from "@/types/api";
 import { ALLERGENS, AllergenPicker, AllergenSummary } from "@/features/save/allergens";
 const ALLERGEN_LABELS = Object.fromEntries(ALLERGENS) as Record<string, string>;
@@ -86,11 +81,11 @@ type Offer = {
   terms: "discounted" | "free" | "negotiated";
   photo_url: string | null;
   status: string;
+  seller?: SellerTrust;
 };
-type Order = {
+type Order = OrderFeedbackData & {
   id: number;
   status: string;
-  seller: boolean;
   kind: string;
   customer_name: string;
   customer_phone: string | null;
@@ -179,6 +174,7 @@ function MarketplaceContent() {
     view === "orders" && account ? "/market/orders" : null,
   );
   const catalog = useApi<Offer[]>("/market/listings");
+  const market = useApi<{ open: boolean }>("/market/status");
   const visibleOffers = (offers.data ?? []).filter((offer) => view !== "offers" || (
     (!onlyFree || offer.terms === "free") &&
     (pickupNow === null || (new Date(offer.pickup_start).getTime() <= pickupNow && new Date(offer.pickup_deadline).getTime() > pickupNow))
@@ -253,7 +249,6 @@ function MarketplaceContent() {
   return (
     <div className="space-y-7">
       <ProductIntro
-        kind="save"
         title={t("Хорошая еда. Новая возможность.")}
         description={t(
           "Выбирайте продукты поблизости и забирайте в удобное время.",
@@ -315,18 +310,19 @@ function MarketplaceContent() {
           {t("Для благотворительности")}
         </button>
       </div>
+      {market.data && !market.data.open && view === "offers" && <p className="save-soon"><b>{t("Save скоро откроется")}</b>{t("Мы подключаем первые пекарни. Пока здесь можно посмотреть, как всё будет работать.")}</p>}
       {notice && <Notice kind="success">{t(notice)}</Notice>}
       {error && <Notice kind="error">{t(error)}</Notice>}
       {view === "offers" && (
-        <div className="save-filters grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-6">
+        <div className="save-filters">
           <Field label={t("Поиск")}>
             <div className="relative">
               <Search
-                size={16}
-                className="absolute left-3 top-3.5 text-[#637369]"
+                size={20}
+                className="absolute left-5 top-[19px] text-muted"
               />
               <input
-                className="field !pl-9"
+                className="field !min-h-[58px] !rounded-full !pl-13 !text-[17px]"
                 value={search}
                 maxLength={120}
                 onChange={(e) => setSearch(e.target.value)}
@@ -334,6 +330,9 @@ function MarketplaceContent() {
               />
             </div>
           </Field>
+          <details className="smooth-details">
+            <summary><SlidersHorizontal size={18} aria-hidden="true" />{t("Фильтры")}<ChevronDown size={18} className="turn" aria-hidden="true" /></summary>
+            <div className="save-filter-grid">
           <Field label={t("Категория")}>
             <select
               className="field"
@@ -395,6 +394,8 @@ function MarketplaceContent() {
           >
             {t("Сбросить фильтры")}
           </button>
+            </div>
+          </details>
         </div>
       )}
       {view !== "orders" && (
@@ -405,9 +406,9 @@ function MarketplaceContent() {
                 { label: "Бесплатно", active: onlyFree, toggle: () => setOnlyFree((current) => !current) },
                 { label: "Скидка от 50%", active: discount === "50", toggle: () => setDiscount((current) => current === "50" ? "" : "50") },
                 { label: "Можно забрать сейчас", active: pickupNow !== null, toggle: () => setPickupNow((current) => current === null ? Date.now() : null) },
-              ].map((filter) => <button key={filter.label} type="button" aria-pressed={filter.active} onClick={filter.toggle} className={filter.active ? "btn-primary !px-3 !py-2 !text-xs" : "btn-secondary !px-3 !py-2 !text-xs"}>{t(filter.label)}</button>)}
+              ].map((filter) => <button key={filter.label} type="button" aria-pressed={filter.active} onClick={filter.toggle} className={filter.active ? "btn-primary !px-3 !py-2 !text-sm" : "btn-secondary !px-3 !py-2 !text-sm"}>{t(filter.label)}</button>)}
             </div>}
-            {!offers.loading && !offers.error && <p role="status" className="text-xs text-[#637369]">{t("Найдено предложений")}: {number(visibleOffers.length)}</p>}
+            {!offers.loading && !offers.error && <p role="status" className="text-sm text-muted">{t("Найдено предложений")}: {number(visibleOffers.length)}</p>}
           </div>
           <div className="flex flex-wrap items-end gap-3">
             <Field label={t("Сортировка предложений")}>
@@ -426,7 +427,7 @@ function MarketplaceContent() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div role="group" aria-label={t("Фильтр статуса заявок")} className="flex flex-wrap gap-2">
             {orderFilters.map((filter) => <button key={filter.value} type="button" aria-label={t(filter.label)} aria-pressed={orderFilter === filter.value} className={orderFilter === filter.value ? "btn-primary" : "btn-secondary"} onClick={() => setOrderFilter(filter.value)}>
-              {t(filter.label)} <span className="rounded-full bg-black/5 px-2 py-0.5 text-xs">{number(orders.data!.filter((order) => matchesOrderFilter(order, filter.value)).length)}</span>
+              {t(filter.label)} <span className="rounded-full bg-black/5 px-2 py-0.5 text-sm">{number(orders.data!.filter((order) => matchesOrderFilter(order, filter.value)).length)}</span>
             </button>)}
           </div>
           <button type="button" className="btn-secondary" onClick={orders.reload}>{t("Обновить заявки")}</button>
@@ -438,132 +439,48 @@ function MarketplaceContent() {
         ) : offers.loading ? (
           <Loading label={t("Загружаем предложения…")} />
         ) : visibleOffers.length ? (
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="save-shelf">
             {visibleOffers.map((offer) => (
-              <article
-                key={offer.id}
-                className="save-offer"
-              >
+              <article key={offer.id} className="save-offer" data-kind={pastryKindFor(offer.product_name) ?? "other"}>
                 <div className="save-offer-photo">
-                  {offer.photo_url ? (
-                    <Image
-                      unoptimized
-                      src={API_URL + offer.photo_url}
-                      alt={offer.product_name}
-                      fill
-                      className="object-cover"
-                    />
-                  ) : (
-                    <ShoppingBag
-                      size={48}
-                      strokeWidth={1}
-                      className="text-[#829879]"
-                    />
-                  )}
-                  <span className="absolute left-4 top-4">
-                    <Badge>
-                      {view === "manage" && offer.status !== "active"
-                        ? t(statusLabel[offer.status])
-                        : offer.terms === "discounted" &&
-                            offer.original_price_kzt !== null &&
-                            offer.original_price_kzt >
-                              offer.discounted_price_kzt
-                          ? `−${Math.round((1 - offer.discounted_price_kzt / offer.original_price_kzt) * 100)}%`
-                          : t(
-                              offer.terms === "free"
-                                ? "Бесплатно"
-                                : offer.terms === "negotiated"
-                                  ? "По согласованию"
-                                  : "Доступно",
-                            )}
-                    </Badge>
+                  {offer.photo_url
+                    ? <Image unoptimized src={API_URL + offer.photo_url} alt={offer.product_name} fill className="object-cover" />
+                    : <PastryImage name={offer.product_name} size={210} />}
+                  <span className="save-offer-deal">
+                    {view === "manage" && offer.status !== "active"
+                      ? t(statusLabel[offer.status])
+                      : offer.terms === "discounted" && offer.original_price_kzt !== null && offer.original_price_kzt > offer.discounted_price_kzt
+                        ? `−${Math.round((1 - offer.discounted_price_kzt / offer.original_price_kzt) * 100)}%`
+                        : t(offer.terms === "free" ? "Бесплатно" : offer.terms === "negotiated" ? "По согласованию" : "Доступно")}
                   </span>
-                  {offer.bulk_available && (
-                    <HeartHandshake
-                      size={23}
-                      className="absolute right-4 top-4 text-[#123c2f]"
-                    />
-                  )}
+                  {offer.bulk_available && <HeartHandshake size={26} className="save-offer-charity" aria-label={t("Можно для благотворительности")} />}
                 </div>
-                <div className="space-y-3 p-5">
-                  <p className="text-xs text-[#637369]">
-                    {offer.business_name} · {t(offer.category)}
-                  </p>
-                  <h2 className="text-lg font-semibold tracking-tight">
-                    {offer.product_name}
-                  </h2>
-                  <p className="text-xs text-[#637369]">
-                    {offer.available_quantity} {t(offer.unit)} ·{" "}
-                    {t(
-                      view === "manage"
-                        ? statusLabel[offer.status]
-                        : "В наличии",
-                    )}
-                  </p>
-                  <p className="flex items-center gap-1.5 text-xs text-[#637369]">
-                    <MapPin size={14} />
-                    {offer.city}, {offer.address}
-                  </p>
-                  <p className="flex items-center gap-1.5 text-xs text-[#637369]">
-                    <Clock3 size={14} />
-                    {t("Забрать до")} {pickupTime(offer.pickup_deadline)}
-                  </p>
+                <div className="save-offer-body">
+                  <h2>{offer.product_name}</h2>
+                  <p>{offer.business_name} · {t(offer.category)}</p>
+                  {offer.seller && (offer.seller.reviews > 0 || offer.seller.confirmed_complaints > 0) && <SellerLine trust={offer.seller} />}
+                  <ul>
+                    <li><Clock3 size={17} aria-hidden="true" />{t("Забрать до")} {pickupTime(offer.pickup_deadline)}</li>
+                    <li><MapPin size={17} aria-hidden="true" />{offer.city}, {offer.address}</li>
+                  </ul>
                   {offer.allergens && offer.allergens.length > 0 && (
-                    <p className="flex flex-wrap gap-1">
-                      {offer.allergens.slice(0, 4).map((code) => (
-                        <span key={code} className="allergen-tag">{t(ALLERGEN_LABELS[code] ?? code)}</span>
-                      ))}
+                    <p className="flex flex-wrap gap-1.5">
+                      {offer.allergens.slice(0, 4).map((code) => <span key={code} className="allergen-tag">{t(ALLERGEN_LABELS[code] ?? code)}</span>)}
                     </p>
                   )}
-                  <div className="flex items-end justify-between gap-3 pt-2">
-                    <div>
-                      {offer.terms !== "negotiated" &&
-                        offer.original_price_kzt !== null &&
-                        offer.original_price_kzt >
-                          offer.discounted_price_kzt && (
-                          <p className="text-xs text-[#637369] line-through">
-                            {money(offer.original_price_kzt)}
-                          </p>
-                        )}
-                      <p className="text-xl font-semibold text-[#123c2f]">
-                        {t(
-                          offer.terms === "free"
-                            ? "Бесплатно"
-                            : offer.terms === "negotiated"
-                              ? "По согласованию"
-                              : money(offer.discounted_price_kzt),
-                        )}
-                      </p>
-                    </div>
-                    <button
-                      className="btn-primary !p-2.5"
-                      aria-label={t("Открыть предложение")}
-                      onClick={() => setSelected(offer)}
-                    >
-                      <ArrowUpRight size={20} />
-                    </button>
+                  <div className="save-offer-foot">
+                    <p className="save-offer-price">
+                      {t(offer.terms === "free" ? "Бесплатно" : offer.terms === "negotiated" ? "По согласованию" : money(offer.discounted_price_kzt))}
+                      {offer.terms !== "negotiated" && offer.original_price_kzt !== null && offer.original_price_kzt > offer.discounted_price_kzt && <s>{money(offer.original_price_kzt)}</s>}
+                    </p>
+                    <p>{offer.available_quantity} {t(offer.unit)} · {t(view === "manage" ? statusLabel[offer.status] : "В наличии")}</p>
+                    {/* The button covers the whole card, so any place on it opens the offer. */}
+                    <button className="save-offer-open" aria-label={t("Открыть предложение")} onClick={() => setSelected(offer)}><ArrowUpRight size={22} aria-hidden="true" /></button>
                   </div>
                   {view === "manage" && (
-                    <div className="flex gap-2 border-t border-[#e5e9e0] pt-3">
-                      <button
-                        className="text-xs underline"
-                        onClick={() => setEditing(offer)}
-                      >
-                        {t("Изменить")}
-                      </button>
-                      {offer.status !== "expired" && (
-                        <button
-                          className="text-xs underline"
-                          disabled={pending}
-                          onClick={() => void toggle(offer)}
-                        >
-                          {t(
-                            offer.status === "active"
-                              ? "Снять с публикации"
-                              : "Опубликовать",
-                          )}
-                        </button>
-                      )}
+                    <div className="save-offer-manage">
+                      <button onClick={() => setEditing(offer)}>{t("Изменить")}</button>
+                      {offer.status !== "expired" && <button disabled={pending} onClick={() => void toggle(offer)}>{t(offer.status === "active" ? "Снять с публикации" : "Опубликовать")}</button>}
                     </div>
                   )}
                 </div>
@@ -587,37 +504,23 @@ function MarketplaceContent() {
       ) : visibleOrders.length ? (
         <div className="space-y-4">
           {visibleOrders.map((order) => (
-            <Card key={order.id}>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="font-semibold">
-                  {t("Заявка")} #{order.id} · {order.customer_name}
-                </h2>
-                <Badge tone={order.status === "cancelled" ? "gray" : "green"}>
-                  {t(statusLabel[order.status])}
-                </Badge>
-              </div>
-              <div className="my-4 space-y-2">
-                {order.customer_phone && (
-                  <p className="text-sm">{t("Телефон покупателя")}: {order.customer_phone}</p>
+            <article key={order.id} className="save-order" data-status={order.status}>
+              <div className="save-order-top">
+                <PastryImage name={order.items[0]?.product_name ?? ""} size={104} />
+                <div>
+                  <p className="save-order-meta">{t("Заявка")} №{order.id}<span data-tone={order.status}>{t(statusLabel[order.status])}</span></p>
+                  {/* The seller looks for a person, the buyer for the food. */}
+                  <h2>{order.seller || !order.items.length ? order.customer_name : order.items.map((item) => `${item.product_name} × ${item.quantity}`).join(", ")}</h2>
+                  {order.items.map((item) => (
+                    <p key={item.id}>{order.seller && <>{item.product_name} × {item.quantity} · </>}{item.location_name} · {t("до")} {pickupTime(item.pickup_deadline)}</p>
+                  ))}
+                  {order.customer_phone && <p>{t("Телефон покупателя")}: {order.customer_phone}</p>}
+                  {order.kind === "bulk" && <p>{t("Получателей")}: {order.beneficiaries ?? "—"}{order.logistics && <> · {order.logistics}</>}</p>}
+                </div>
+                {!order.seller && order.pickup_code && ["pending", "reserved"].includes(order.status) && (
+                  <p className="save-order-code"><span>{t("Код получения")}</span><strong>{order.pickup_code}</strong></p>
                 )}
-                {!order.seller && order.pickup_code && (
-                  <p className="text-sm">{t("Код получения")}: <strong className="font-mono text-lg tracking-widest">{order.pickup_code}</strong></p>
-                )}
-                {order.items.map((item) => (
-                  <p key={item.id} className="text-sm">
-                    {item.product_name} × {item.quantity}
-                    <span className="muted ml-2">
-                      {item.location_name} · {pickupTime(item.pickup_deadline)}
-                    </span>
-                  </p>
-                ))}
               </div>
-              {order.kind === "bulk" && (
-                <p className="mb-3 text-sm">
-                  {t("Получателей")}: {order.beneficiaries ?? "—"} ·{" "}
-                  {order.logistics}
-                </p>
-              )}
               {order.seller &&
                 order.status === "pending" &&
                 order.items.some((item) => item.terms === "negotiated") && (
@@ -638,7 +541,7 @@ function MarketplaceContent() {
                   </Field>
                 )}
               {order.seller && order.status === "reserved" && (
-                <div className="mb-4 max-w-xs">
+                <div className="max-w-xs">
                   <Field label={t("Код получения покупателя")} hint={t("6 цифр, которые сообщил покупатель.")}>
                     <input
                       type="text"
@@ -656,7 +559,7 @@ function MarketplaceContent() {
                 </div>
               )}
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <strong>
+                <strong className="save-offer-price">
                   {order.items.some(
                     (item) => item.terms === "negotiated" && !item.price_agreed,
                   )
@@ -693,8 +596,9 @@ function MarketplaceContent() {
                   </div>
                 )}
               </div>
-              <details className="mt-4 text-xs text-[#637369]">
-                <summary>{t("История заявки")}</summary>
+              <OrderFeedback order={order} reload={reload} />
+              <details className="smooth-details save-order-history">
+                <summary>{t("История заявки")}<ChevronDown size={17} className="turn" aria-hidden="true" /></summary>
                 {order.events.map((event, i) => (
                   <p key={i} className="mt-2">
                     {pickupTime(event.created_at)} ·{" "}
@@ -702,7 +606,7 @@ function MarketplaceContent() {
                   </p>
                 ))}
               </details>
-            </Card>
+            </article>
           ))}
         </div>
       ) : (
@@ -742,9 +646,10 @@ function MarketplaceContent() {
               }}
             />
           ) : (
-            <Notice>
-              {t("Публикация доступна после подтверждения бизнес-аккаунта")}
-            </Notice>
+            <div className="space-y-5">
+              <p className="text-base leading-relaxed">{t("Продавать в Save могут проверенные организации. Отправьте заявку: нужны название, БИН или ИИН и телефон.")}</p>
+              <Link href="/account" className="btn-primary">{t("Перейти к заявке")}</Link>
+            </div>
           )}
         </Modal>
       )}
@@ -778,12 +683,14 @@ function Reservation({
     [error, setError] = useState(""),
     [pending, setPending] = useState(false);
   const [requestKey] = useState(() => crypto.randomUUID());
-  const validQuantity = Number.isInteger(quantity) && quantity >= 1 && quantity <= offer.available_quantity;
+  // The server accepts at most 20 pieces in an ordinary order; organizations ask for more through a request.
+  const most = bulk ? offer.available_quantity : Math.min(20, offer.available_quantity);
+  const validQuantity = Number.isInteger(quantity) && quantity >= 1 && quantity <= most;
   const savings = validQuantity && offer.terms !== "negotiated" && offer.original_price_kzt !== null
     ? Math.max(0, offer.original_price_kzt - offer.discounted_price_kzt) * quantity
     : 0;
   function changeQuantity(amount: number) {
-    setQuantity((current) => Math.min(offer.available_quantity, Math.max(1, (Number.isFinite(current) ? Math.trunc(current) : 1) + amount)));
+    setQuantity((current) => Math.min(most, Math.max(1, (Number.isFinite(current) ? Math.trunc(current) : 1) + amount)));
   }
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -821,6 +728,8 @@ function Reservation({
             : null,
         logistics: bulk ? String(data.get("logistics") || "") : "",
         idempotency_key: requestKey,
+        seen_price_kzt: offer.discounted_price_kzt,
+        seen_allergens: offer.allergens ?? null,
       });
       done();
     } catch (reason) {
@@ -835,11 +744,12 @@ function Reservation({
         <p className="muted text-sm">
           {offer.business_name} · {offer.address}
         </p>
+        <SellerReviews trust={offer.seller} />
         {offer.description && (
           <p className="text-sm leading-7">{offer.description}</p>
         )}
         <AllergenSummary allergens={offer.allergens} ingredients={offer.ingredients} />
-        <div className="rounded-xl bg-[#f0f4e9] p-4 text-sm">
+        <div className="rounded-xl bg-tint p-4 text-sm">
           <p>
             {t("Самовывоз")}: {pickupTime(offer.pickup_start)} —{" "}
             {pickupTime(offer.pickup_deadline)}
@@ -850,7 +760,7 @@ function Reservation({
             </p>
           )}
         </div>
-        <p className="text-xs muted">
+        <p className="text-sm muted">
           {t(
             "Оплата при получении, если она предусмотрена условиями. Онлайн-оплата не проводится.",
           )}
@@ -883,7 +793,7 @@ function Reservation({
               />
             </Field>
             <div className="space-y-2">
-              <label htmlFor={quantityId} className="text-xs font-medium text-[#536257]">{t("Количество")}</label>
+              <label htmlFor={quantityId} className="text-sm font-medium text-muted">{t("Количество")}</label>
               <div className="flex items-center gap-2">
                 <button type="button" className="btn-secondary !px-4" aria-label={t("Уменьшить количество")} disabled={pending || offer.available_quantity < 1 || (validQuantity && quantity <= 1)} onClick={() => changeQuantity(-1)}><span aria-hidden="true">−</span></button>
                 <input
@@ -891,24 +801,24 @@ function Reservation({
                   aria-describedby={`${quantityId}-stock`}
                   type="number"
                   min={1}
-                  max={offer.available_quantity}
+                  max={most}
                   step={1}
                   required
                   value={Number.isNaN(quantity) ? "" : quantity}
                   onChange={(event) => setQuantity(event.currentTarget.valueAsNumber)}
                   className="field text-center"
                 />
-                <button type="button" className="btn-secondary !px-4" aria-label={t("Увеличить количество")} disabled={pending || offer.available_quantity < 1 || (validQuantity && quantity >= offer.available_quantity)} onClick={() => changeQuantity(1)}><span aria-hidden="true">+</span></button>
+                <button type="button" className="btn-secondary !px-4" aria-label={t("Увеличить количество")} disabled={pending || offer.available_quantity < 1 || (validQuantity && quantity >= most)} onClick={() => changeQuantity(1)}><span aria-hidden="true">+</span></button>
               </div>
-              <p id={`${quantityId}-stock`} className="text-xs text-[#637369]">{t("Доступно")}: {number(offer.available_quantity)} {t(offer.unit)}</p>
+              <p id={`${quantityId}-stock`} className="text-sm text-muted">{t("Доступно")}: {number(offer.available_quantity)} {t(offer.unit)}{most < offer.available_quantity && <>. {t(`В одном заказе может быть не больше ${most}`)}</>}</p>
             </div>
-            <div role="status" aria-label={t("Расчёт бронирования")} className="space-y-2 rounded-xl border border-[#dbe6d4] bg-[#f1f5e9] p-4">
+            <div role="status" aria-label={t("Расчёт бронирования")} className="space-y-2 rounded-xl border border-line bg-tint p-4">
               <div className="flex items-center justify-between gap-3 text-sm">
                 <span>{t("Итого при получении")}</span>
                 <strong>{!validQuantity ? t("Укажите корректное количество") : offer.terms === "negotiated" ? t("По согласованию") : money(quantity * offer.discounted_price_kzt)}</strong>
               </div>
-              {validQuantity && offer.terms !== "negotiated" && <p className="text-xs text-[#637369]">{number(quantity)} {t(offer.unit)} × {money(offer.discounted_price_kzt)}</p>}
-              {savings > 0 && <p className="text-xs text-[#237a57]">{t("Экономия относительно обычной цены")}: {money(savings)}</p>}
+              {validQuantity && offer.terms !== "negotiated" && <p className="text-sm text-muted">{number(quantity)} {t(offer.unit)} × {money(offer.discounted_price_kzt)}</p>}
+              {savings > 0 && <p className="text-sm text-accent">{t("Экономия относительно обычной цены")}: {money(savings)}</p>}
             </div>
             {offer.bulk_available && account.user.role === "charity" && (
               <label className="flex gap-2 text-sm">
@@ -947,6 +857,8 @@ function Reservation({
               </>
             )}
             <LegalConsent />
+            {/* Next to the button, so it is seen on a phone without scrolling. */}
+            {error && <Notice kind="error">{t(error)}</Notice>}
             <button
               className="btn-primary w-full"
               disabled={
@@ -975,7 +887,6 @@ function Reservation({
             {t("Войдите, чтобы забронировать")}
           </button>
         )}
-        {error && <Notice kind="error">{t(error)}</Notice>}
       </div>
     </Modal>
   );
@@ -1169,7 +1080,7 @@ function Publish({ close }: { close: () => void }) {
             />
           </Field>
         ))}
-        <Field label={t("Фото продукта · до 2 МБ")}>
+        <Field label={t("Фото продукта · до 10 МБ")}>
           <input
             type="file"
             name="photo"
@@ -1305,7 +1216,7 @@ function EditOffer({
             </Field>
           ))}
         </div>
-        <Field label={t("Фото продукта · до 2 МБ")}>
+        <Field label={t("Фото продукта · до 10 МБ")}>
           <input
             name="photo"
             type="file"

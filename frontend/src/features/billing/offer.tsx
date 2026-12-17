@@ -16,19 +16,21 @@ const SECTIONS: { title: string; text: string }[] = [
   { title: "8. Прочие условия", text: "Обработка персональных данных регулируется Политикой конфиденциальности. Споры решаются путём переговоров, а при недостижении согласия — в суде по месту нахождения Исполнителя в соответствии с законодательством Республики Казахстан. Исполнитель может изменить оферту, опубликовав новую редакцию; она не применяется к уже оплаченным периодам." },
 ];
 
+const heading = "font-display text-2xl font-semibold tracking-tight text-strong";
+
 export function OfferDocument() {
-  const { t } = useI18n();
+  const { t, number } = useI18n();
   const plans = useApi<BillingPlans>("/billing/plans");
   const s = plans.data?.seller;
-  const prices = plans.data?.plan && `${plans.data.plan.title}: ${plans.data.plan.per_location_kzt.toLocaleString("ru-RU")} ₸ в месяц за каждую подключённую точку`;
-  return <article className="mx-auto max-w-3xl space-y-6 text-sm leading-7 text-[#3F4E45]">
-    <header><h1 className="page-title">{t("Публичная оферта")}</h1><p className="muted mt-3">{t("Договор на предоставление доступа к сервису SaqtaFood Forecast. Редакция от 21.11.2026.")}</p></header>
-    {SECTIONS.map(section => <section key={section.title}><h2 className="text-base font-semibold text-[#123C2F]">{t(section.title)}</h2><p className="mt-2">{t(section.text)}</p>{section.title.startsWith("3.") && prices && <p className="mt-2 font-medium text-[#123C2F]">{t(`Действующие цены: ${prices}.`)}</p>}</section>)}
-    <section className="rounded-2xl border border-[#E2E8DB] bg-white p-6"><h2 className="text-base font-semibold text-[#123C2F]">{t("9. Реквизиты Исполнителя")}</h2>
-      {s?.name ? <dl className="mt-3 grid gap-x-6 gap-y-1 sm:grid-cols-[180px_1fr]">
-        {[["Наименование", s.name], ["БИН / ИИН", s.bin], ["Адрес", s.address], ["ИИК (IBAN)", s.iban], ["Банк", s.bank], ["БИК", s.bik], ["Email", s.email], ["Телефон", s.phone]].filter(([, v]) => v).map(([k, v]) => <div key={k} className="contents"><dt className="text-[#5D6B62]">{t(k)}</dt><dd className="font-medium text-[#123C2F]">{v}</dd></div>)}
-      </dl> : <p className="mt-2 text-[#8D621D]">{t("Реквизиты Исполнителя публикуются после регистрации ИП или ТОО. До этого оплата не принимается.")}</p>}
+  const plan = plans.data?.plan;
+  return <article className="mx-auto max-w-3xl space-y-9">
+    <header><h1 className="page-title">{t("Публичная оферта")}</h1><p className="mt-4 text-lg leading-relaxed text-muted">{t("Договор на предоставление доступа к сервису SaqtaFood Forecast. Редакция от 21.11.2026.")}</p></header>
+    {SECTIONS.map(section => <section key={section.title} className="space-y-3"><h2 className={heading}>{t(section.title)}</h2><p className="text-[17px] leading-relaxed text-muted">{t(section.text)}</p>{section.title.startsWith("3.") && plan && <p className="text-balance text-[17px] font-semibold text-strong">{t(`Действующая цена тарифа ${plan.title}: ${number(plan.per_location_kzt)} ₸ в месяц за каждую подключённую точку.`)}</p>}</section>)}
+    <section className="rounded-[26px] bg-tint p-7"><h2 className={heading}>{t("9. Реквизиты Исполнителя")}</h2>
+      {s?.name ? <dl className="mt-4 grid gap-x-6 gap-y-2 text-[17px] sm:grid-cols-[180px_1fr]">
+        {[["Наименование", s.name], ["БИН / ИИН", s.bin], ["Адрес", s.address], ["ИИК (IBAN)", s.iban], ["Банк", s.bank], ["БИК", s.bik], ["Email", s.email], ["Телефон", s.phone]].filter(([, v]) => v).map(([k, v]) => <div key={k} className="contents"><dt className="text-muted">{t(k)}</dt><dd className="font-medium text-strong">{v}</dd></div>)}
+      </dl> : <p className="mt-3 text-[17px] leading-relaxed text-warn">{t("Реквизиты Исполнителя публикуются после регистрации ИП или ТОО. До этого оплата не принимается.")}</p>}
     </section>
-    <p className="text-xs text-[#5D6B62]">{t("См. также ")}<Link className="underline" href="/terms">{t("Пользовательское соглашение")}</Link>{t(" и ")}<Link className="underline" href="/privacy">{t("Политику конфиденциальности")}</Link>.</p>
+    <p className="text-base text-muted">{t("См. также")} <Link className="underline underline-offset-4" href="/terms">{t("Пользовательское соглашение")}</Link>, <Link className="underline underline-offset-4" href="/privacy">{t("Политика конфиденциальности")}</Link>.</p>
   </article>;
 }

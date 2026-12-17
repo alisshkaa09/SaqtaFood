@@ -5,8 +5,32 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
+# Invisible characters: they can break letters and tables, or show a name backwards.
+HIDDEN = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u200e\u200f\u2028-\u202e\u2066-\u2069\ufeff]")
+SECRETS = {"password", "current_password", "token"}
+# Everything that is shown as a name or a title stays on one line.
+ONE_LINE = {"name", "bakery_name", "location_name", "customer_name", "legal_name", "contact_name", "payer_name", "city", "address", "category", "unit"}
+DEMO_DOMAIN = "@demo.saqta.test"
+
+
 class Input(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def visible_text(cls, value, info):
+        if not isinstance(value, str) or info.field_name in SECRETS:
+            return value
+        value = HIDDEN.sub("", value.replace("\r\n", "\n"))
+        return " ".join(value.split()) if info.field_name in ONE_LINE else value
+
+
+def clean_email(value: str) -> str:
+    """One ordinary address: no lists, names in brackets or characters that mail headers treat specially."""
+    value = value.strip().casefold()
+    if not re.fullmatch(r"[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9-]+(?:\.[a-z0-9-]+)+", value):
+        raise ValueError("Укажите корректный email")
+    return value
 
 
 class ProductCreate(Input):

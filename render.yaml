@@ -21,6 +21,21 @@ services:
         value: "true"
       - key: TRIAL_DAYS
         value: "14"
+      # Opens /admin (applications, complaints, server state). Render makes the value; copy it from the dashboard.
+      - key: ADMIN_TOKEN
+        generateValue: true
+      # Where the team gets letters about applications, complaints and new server errors.
+      - key: OPERATOR_EMAIL
+        sync: false
+      # Shown to people who cannot sign in: phone, email or messenger link.
+      - key: SUPPORT_CONTACT
+        sync: false
+      # Save is announced as open for buyers when this many real sellers are approved.
+      - key: SAVE_MIN_PARTNERS
+        value: "5"
+      # All visitors reach the app through Render's proxy; limits must count the real address.
+      - key: CLIENT_IP_HEADER
+        value: CF-Connecting-IP
       # Billing and email secrets: set in the Render dashboard only (see backend/.env.example).
       - key: PUBLIC_URL
         sync: false
@@ -30,9 +45,9 @@ services:
         sync: false
       - key: BILLING_TEST_MODE
         value: "true"
-      # Demo payments without money (works only while TipTop keys are empty). Turn off for real sales.
+      # Payments without money. Off on the public site: with it anyone could switch on the paid plan for free.
       - key: BILLING_SIMULATOR
-        value: "true"
+        value: "false"
       - key: SELLER_NAME
         sync: false
       - key: SELLER_BIN
@@ -51,6 +66,9 @@ services:
         sync: false
       - key: SMTP_HOST
         sync: false
+      # Free Render services cannot use ports 25, 465 and 587. Brevo also answers on 2525.
+      - key: SMTP_PORT
+        value: "2525"
       - key: SMTP_USER
         sync: false
       - key: SMTP_PASSWORD

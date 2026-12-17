@@ -113,7 +113,8 @@ class SurplusListing(TimestampMixin, Base):
     terms: Mapped[str] = mapped_column(String(20), default="discounted", server_default="discounted")
     bulk_available: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    photo: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    # Read only when the picture itself is asked for, not with every list of offers.
+    photo: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True, deferred=True)
     photo_mime: Mapped[str | None] = mapped_column(String(30), nullable=True)
     is_test_data: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     __table_args__ = (CheckConstraint("quantity > 0 AND available_quantity >= 0 AND reserved_quantity >= 0 AND collected_quantity >= 0", name="listing_nonnegative"), CheckConstraint("discounted_price_kzt >= 0 AND (original_price_kzt IS NULL OR discounted_price_kzt <= original_price_kzt)", name="listing_discount"),)
@@ -160,6 +161,8 @@ class OrderItem(Base):
     quantity: Mapped[int] = mapped_column(Integer)
     unit_price_kzt: Mapped[int] = mapped_column(Integer)
     weight_grams: Mapped[int] = mapped_column(Integer)
+    # What the seller declared at the moment of booking; later edits of the offer do not change it.
+    declared: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     __table_args__ = (CheckConstraint("quantity > 0 AND unit_price_kzt >= 0 AND weight_grams >= 0", name="order_item_positive"),)
 
 
@@ -176,6 +179,7 @@ class ApplicationSettings(TimestampMixin, Base):
 from app.models.imports import ImportBatch, ImportFingerprint  # noqa: E402,F401
 from app.models.identity import AuthSession, AuthUser, QuotaEvent, Subscription, SubscriptionUsage  # noqa: E402,F401
 from app.models.billing import BillingInvoice, PasswordResetToken  # noqa: E402,F401
-from app.models.observations import ForecastObservation, ForecastRun  # noqa: E402,F401
+from app.models.observations import BakePlan, ForecastObservation, ForecastRun  # noqa: E402,F401
 
 from app.models.workflows import BusinessProfile, OrderEvent  # noqa: E402,F401
+from app.models.trust import ComplaintPhoto, ErrorEvent, OrganizationApplication, SaveComplaint, SaveReview  # noqa: E402,F401

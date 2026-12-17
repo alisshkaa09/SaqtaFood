@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.schemas import RecordCreate
-from app.services.inventory import RECORD_MODELS, create_record
+from app.services.inventory import RECORD_MODELS, create_record, validate_ledger
 
 MAX_BYTES = 2 * 1024 * 1024
 MAX_ROWS = 5000
@@ -56,9 +56,15 @@ def import_records(db: Session, content: bytes):
     payloads = validate_csv(content)
     for index, payload in enumerate(payloads):
         try:
-            create_record(db, payload)
+            create_record(db, payload, check=False)
         except HTTPException as exc:
             raise HTTPException(422, {"message": "Импорт отменён целиком", "errors": [{"row": index + 2, "message": str(exc.detail)}]})
+    last_rows = {(payload.product_id, payload.location_id): index + 2 for index, payload in enumerate(payloads)}
+    for (product_id, location_id), row in last_rows.items():
+        try:
+            validate_ledger(db, product_id, location_id)
+        except HTTPException as exc:
+            raise HTTPException(422, {"message": "Импорт отменён целиком", "errors": [{"row": row, "message": str(exc.detail)}]})
     return len(payloads)
 
 

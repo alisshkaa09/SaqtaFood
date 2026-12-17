@@ -1,4 +1,5 @@
 """Explainable chronological baseline; no database or API dependencies."""
+from collections import deque
 from datetime import date, timedelta
 from numbers import Real
 from statistics import mean
@@ -61,6 +62,22 @@ def prediction_components(history: list[dict], target: date) -> dict:
 
 def predict(history: list[dict], target: date) -> float:
     return prediction_components(history, target)["weighted_demand"]
+
+
+def predict_days(history: list[dict], days: list[date]) -> dict[date, float]:
+    """The same numbers as predict() for many days, in one pass over the history."""
+    observed, result = _observed_history(history), {}
+    position, recent, weekdays = 0, deque(maxlen=7), [deque(maxlen=4) for _ in range(7)]
+    for day in sorted(days):
+        while position < len(observed) and observed[position]["date"] < day:
+            row = observed[position]
+            recent.append(row["sales"])
+            weekdays[row["date"].weekday()].append(row["sales"])
+            position += 1
+        if position >= 3:
+            same = weekdays[day.weekday()]
+            result[day] = max(0.0, 0.6 * mean(recent) + 0.4 * mean(same)) if same else max(0.0, mean(recent))
+    return result
 
 
 def recommend(demand: int, existing_inventory: int, buffer_percent: int) -> int:

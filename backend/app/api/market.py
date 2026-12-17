@@ -6,18 +6,19 @@ Public reads deliberately use an unscoped session and a real-origin predicate.
 
 from datetime import datetime
 from typing import Annotated, Literal
-import io
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import Field, field_validator
-from sqlalchemy import or_, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 from app.core.config import now_utc, today_local
+from app.core.rate_limit import limiter
 from app.db.session import get_db, scoped_db, require_row
-from app.models import ApplicationSettings, BakeryLocation, Order, OrderEvent, OrderItem, Product, SurplusListing
+from app.models import ApplicationSettings, AuthUser, BakeryLocation, Order, OrderEvent, OrderItem, Product, SurplusListing
 from app.schemas import Allergen, ContactConsent, Input, ListingCreate, ListingPatch, OrderCreate, OrderLine, RecordCreate
 from app.services.auth import authenticated_user, require_business
 from app.services.inventory import create_record
+from app.services.photos import normalize_photo
 from app.services.marketplace import (
     create_listing,
     create_order,
@@ -25,10 +26,16 @@ from app.services.marketplace import (
     listing_json,
     order_json,
     patch_listing,
+    rescued_food,
     transition_order,
 )
 
 router = APIRouter(prefix="/api/market", tags=["SaqtaFood Save"])
+# A phone photo weighs 3–8 MB; it is stored as a small JPEG.
+MAX_PHOTO_MB = 10
+# One account may not empty the shop window and never come.
+MAX_OPEN_ORDERS = {"individual": 5, "bulk": 20}
+MAX_ORDER_PIECES = 20
 DB = Annotated[Session, Depends(get_db)]
 Scoped = Annotated[Session, Depends(scoped_db)]
 
@@ -42,6 +49,8 @@ def real_offers():
             ApplicationSettings.workspace_mode == "real",
             Product.is_test_data.is_(False),
             SurplusListing.is_test_data.is_(False),
+            # An offer disappears together with the permission of its seller.
+            Product.bakery_id.in_(select(AuthUser.bakery_id).where(AuthUser.role == "business")),
         )
     )
 
@@ -51,6 +60,11 @@ def public_offer(db, listing_id):
     if row is None:
         raise HTTPException(404, "Предложение не найдено")
     return row
+
+
+@router.get("/rescued")
+def rescued(db: DB):
+    return rescued_food(db)
 
 
 @router.get("/listings")
@@ -184,27 +198,32 @@ def edit(listing_id: int, payload: ListingPatch, db: Scoped):
 
 
 @router.post("/listings/{listing_id}/photo")
-async def upload_photo(listing_id: int, db: Scoped, file: UploadFile = File(...)):
+def upload_photo(listing_id: int, db: Scoped, file: UploadFile = File(...)):
     require_business(db)
     row = require_row(db, SurplusListing, listing_id, "Предложение")
-    content = await file.read(2 * 1024 * 1024 + 1)
-    if len(content) > 2 * 1024 * 1024:
-        raise HTTPException(413, "Фото должно быть не больше 2 МБ")
-    from PIL import Image, UnidentifiedImageError
-
-    try:
-        with Image.open(io.BytesIO(content)) as original:
-            if original.format not in {"JPEG", "PNG", "WEBP"} or original.width * original.height > 16_000_000:
-                raise ValueError()
-            original.load()
-            original.thumbnail((1600, 1600))
-            output = io.BytesIO()
-            original.convert("RGB").save(output, format="JPEG", quality=85)
-    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
-        raise HTTPException(422, "Нужно корректное изображение JPEG, PNG или WebP")
-    row.photo, row.photo_mime = output.getvalue(), "image/jpeg"
+    row.photo, row.photo_mime = normalize_photo(file.file.read(MAX_PHOTO_MB * 1024 * 1024 + 1), MAX_PHOTO_MB), "image/jpeg"
     db.commit()
     return {"photo_url": f"/market/listings/{row.id}/photo"}
+
+
+def limit_open_orders(db, user, kind, key, owner):
+    limiter.check("reserve", str(user.id), limit=30, window=3600)
+    # Several bookings sent at the same moment are counted one after another.
+    db.execute(update(AuthUser).where(AuthUser.id == user.id).values(role=AuthUser.role), execution_options={"synchronize_session": False})
+    waiting = db.scalar(
+        select(func.count(func.distinct(Order.id)))
+        .join(OrderItem, OrderItem.order_id == Order.id)
+        .join(SurplusListing, SurplusListing.id == OrderItem.listing_id)
+        .where(
+            Order.buyer_id == user.id,
+            Order.status.in_(["reserved", "pending"]),
+            SurplusListing.pickup_deadline > now_utc(),
+            # The same booking sent twice is not a second order.
+            or_(Order.bakery_id != owner, Order.idempotency_key != key),
+        )
+    )
+    if waiting >= MAX_OPEN_ORDERS[kind]:
+        raise HTTPException(409, "У вас уже много активных заказов. Заберите или отмените их, потом бронируйте новые.")
 
 
 class Reservation(ContactConsent):
@@ -215,6 +234,9 @@ class Reservation(ContactConsent):
     beneficiaries: int | None = Field(default=None, gt=0, le=1_000_000)
     logistics: str = Field(default="", max_length=1000)
     idempotency_key: str = Field(min_length=8, max_length=60, pattern=r"^[A-Za-z0-9_-]+$")
+    # What was on the buyer's screen. The seller may have changed the offer since.
+    seen_price_kzt: int | None = Field(default=None, ge=0)
+    seen_allergens: list[str] | None = Field(default=None, max_length=14)
 
     @field_validator("kind")
     @classmethod
@@ -235,9 +257,15 @@ def reserve(payload: Reservation, request: Request, db: DB):
         )
     if offer.terms == "negotiated" and payload.kind != "bulk":
         raise HTTPException(422, "Условия этого предложения нужно согласовать через заявку организации")
+    if payload.kind == "individual" and payload.quantity > MAX_ORDER_PIECES:
+        raise HTTPException(422, f"В одном заказе может быть не больше {MAX_ORDER_PIECES}")
+    changed_price = payload.seen_price_kzt is not None and payload.seen_price_kzt != offer.discounted_price_kzt
+    if changed_price or ("seen_allergens" in payload.model_fields_set and payload.seen_allergens != offer.allergens):
+        raise HTTPException(409, "Продавец изменил цену или состав. Обновите страницу и проверьте предложение.")
+    key = f"buyer:{user.id}:{payload.idempotency_key}"
+    limit_open_orders(db, user, payload.kind, key, owner)
     db.info.update(bakery_id=owner, user_id=user.id)
     expire_reservations(db)
-    key = f"buyer:{user.id}:{payload.idempotency_key}"
     row = create_order(
         db,
         OrderCreate(
@@ -292,9 +320,9 @@ def orders(request: Request, db: DB):
     rows = list(
         db.scalars(select(Order).where(visible, Order.is_test_data.is_(False)).order_by(Order.id.desc()).limit(200))
     )
-    for row in rows:
+    for owner in {row.bakery_id for row in rows if row.status in {"reserved", "pending"}}:
         # Seller scope makes the existing expiry routine safe for its inventory.
-        db.info.update(bakery_id=row.bakery_id, user_id=user.id)
+        db.info.update(bakery_id=owner, user_id=user.id)
         expire_reservations(db)
         db.info.pop("bakery_id", None)
     db.commit()

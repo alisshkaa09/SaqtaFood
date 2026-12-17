@@ -2,13 +2,16 @@
 import { useState, type FormEvent } from "react";
 import {
   ArrowRight,
-  CalendarPlus,
+  ChartColumn,
   FileSpreadsheet,
   History,
   ListChecks,
+  MoonStar,
   Play,
   RefreshCw,
+  Wheat,
 } from "lucide-react";
+import { InstallApp } from "@/components/install-app";
 import { ProductIntro } from "@/components/product-intro";
 import { useI18n } from "@/components/language-provider";
 import {
@@ -29,8 +32,21 @@ import { Questionnaire } from "./questionnaire";
 import { ImportData } from "./import-data";
 import { Results } from "./results";
 import { Actuals } from "./actuals";
+import { CloseDay } from "./close-day";
+import { useDecisions } from "./use-decisions";
+import { Week } from "./week";
 import type { AnalysisReport, AnalysisState, Profile } from "./types";
-type View = "home" | "import" | "questionnaire" | "history";
+type View = "home" | "evening" | "week" | "import" | "questionnaire" | "history";
+const INTRO: Record<View, [string, string]> = {
+  home: ["Планируйте по своим данным.", "Загрузите продажи или расскажите о бизнесе — SaqtaFood поможет выбрать следующий шаг."],
+  evening: ["Как прошёл день?", "Посчитайте, что осталось на полках. Это займёт пару минут, а завтрашний план станет точнее."],
+  week: ["Итоги недели", "Кто был точнее, ИИ или «как вчера», и сколько выпечки осталось непроданной."],
+  import: ["Загрузите продажи", "С историей от 28 дней ИИ сравнивает методы и выбирает лучший для каждого продукта."],
+  questionnaire: ["Расскажите о пекарне", "Пять коротких шагов. Можно отвечать приблизительно и вернуться позже."],
+  history: ["История расчётов", "Прошлые планы и то, что получилось на самом деле."],
+};
+/** The bakery's day as it goes: the plan in the morning, the count in the evening, the result once a week. */
+const RHYTHM = [["home", "План", Wheat], ["evening", "Закрыть день", MoonStar], ["week", "Итоги недели", ChartColumn]] as const;
 export default function AnalysisWorkspace() {
   const { account } = useAccount();
   return <AnalysisWorkspaceContent key={account?.user.id ?? "anonymous"} />;
@@ -54,6 +70,7 @@ function AnalysisWorkspaceContent() {
     [location, setLocation] = useState(""),
     [task, setTask] = useState("demand");
   const latest = report || state.data?.latest;
+  const plans = useDecisions(Boolean(account && latest));
   const history = useApi<AnalysisReport[]>(
     view === "history" && account ? "/analysis/runs" : null,
   );
@@ -104,14 +121,15 @@ function AnalysisWorkspaceContent() {
   }
   return (
     <div className="space-y-7">
-      <ProductIntro
-        kind="forecast"
-        title={t("Планируйте по своим данным.")}
-        description={t(
-          "Загрузите продажи или расскажите о бизнесе — SaqtaFood поможет выбрать следующий шаг.",
-        )}
-      />
-      {view === "home" && (
+      {view === "home" && latest ? (
+        <ProductIntro title={t("Ваш план на ближайшие дни")} description={`${t("Рассчитан")} ${pickupTime(latest.created_at)} · ${latest.horizon_days} ${t("дней")}`} />
+      ) : (
+        <ProductIntro
+          title={t(INTRO[view][0])}
+          description={t(INTRO[view][1])}
+        />
+      )}
+      {view === "home" && !latest && !(account && state.loading && !state.data) && (
         <div className="grid gap-4 md:grid-cols-2">
           {[
             {
@@ -134,14 +152,14 @@ function AnalysisWorkspaceContent() {
               className={`forecast-choice forecast-choice--${key}`}
               onClick={() => select(key)}
             >
-              <Icon size={30} aria-hidden="true" />
-              <div className="flex-1">
+              <Icon size={40} strokeWidth={1.5} aria-hidden="true" />
+              <div>
                 <h2>{t(title)}</h2>
                 <p>
                   {t(description)}
                 </p>
               </div>
-              <ArrowRight className="mt-1 shrink-0" size={20} />
+              <ArrowRight size={26} aria-hidden="true" />
             </button>
           ))}
         </div>
@@ -168,7 +186,11 @@ function AnalysisWorkspaceContent() {
       {account && (
         <>
           <div className="forecast-tools">
-            {view !== "home" && (
+            {state.data && state.data.products.length > 0 ? (
+              <nav className="forecast-rhythm" aria-label={t("День пекарни")} data-at={RHYTHM.findIndex(([key]) => key === view)}>
+                {RHYTHM.map(([key, label, Icon]) => <button key={key} type="button" aria-current={view === key ? "page" : undefined} onClick={() => select(key)}><Icon size={20} aria-hidden="true" />{t(label)}</button>)}
+              </nav>
+            ) : view !== "home" && (
               <button className="btn-secondary" onClick={() => setView("home")}>
                 {t("К результатам")}
               </button>
@@ -183,10 +205,6 @@ function AnalysisWorkspaceContent() {
             >
               <ListChecks size={15} />
               {t("Моя анкета")}
-            </button>
-            <button className="btn-secondary" onClick={() => setDaily(true)}>
-              <CalendarPlus size={15} />
-              {t("Записать день")}
             </button>
             <button className="btn-secondary" onClick={() => select("history")}>
               <History size={15} />
@@ -203,6 +221,8 @@ function AnalysisWorkspaceContent() {
                 {notice && <Notice kind="success">{t(notice)}</Notice>}
                 {error && <Notice kind="error">{t(error)}</Notice>}
                 {needsPlan && <Link href="/billing" className="btn-primary">{t("Перейти к тарифу и оплате")}</Link>}
+                {view === "evening" && <CloseDay state={state.data} pending={pending} onAnalyze={() => void analyze()} onSaved={() => { setNotice(""); state.reload(); }} onDetailed={() => setDaily(true)} />}
+                {view === "week" && <Week state={state.data} onClose={() => select("evening")} />}
                 {view === "import" && (
                   <ImportData
                     state={state.data}
@@ -225,7 +245,21 @@ function AnalysisWorkspaceContent() {
                     }}
                   />
                 )}
-                {view !== "history" && state.data.products.length > 0 && (
+                {view === "home" &&
+                  (latest ? (
+                    <Results report={latest} decisions={plans.decisions} decide={plans.decide} problem={plans.error ? t(plans.error) : ""} />
+                  ) : (
+                    <Card>
+                      <Empty
+                        title={t("Здесь появится ваш первый анализ")}
+                        description={t(
+                          "Начните с файла или анкеты. Графики появятся после расчёта на ваших данных.",
+                        )}
+                      />
+                    </Card>
+                  ))}
+                {/* While a form is being filled the launcher would only distract; it returns after saving. */}
+                {(view === "home" || ((view === "import" || view === "questionnaire") && notice)) && state.data.products.length > 0 && (
                   <Card>
                     <div className="grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-5">
                       <Field label={t("Что рассчитать?")}>
@@ -292,30 +326,18 @@ function AnalysisWorkspaceContent() {
                       </button>
                     </div>
                     <div className="mt-4 flex flex-wrap items-center gap-2">
-                      <span className="text-xs muted">{t("Быстрый период")}:</span>
-                      <button type="button" className="btn-secondary aria-pressed:border-[#237a57] aria-pressed:bg-[#eaf3e6]" disabled={pending} aria-pressed={horizon === "1"} onClick={() => setHorizon("1")}>
+                      <span className="text-sm muted">{t("Быстрый период")}:</span>
+                      <button type="button" className="btn-secondary aria-pressed:border-accent aria-pressed:bg-tint" disabled={pending} aria-pressed={horizon === "1"} onClick={() => setHorizon("1")}>
                         {t("На завтра")}
                       </button>
-                      <button type="button" className="btn-secondary aria-pressed:border-[#237a57] aria-pressed:bg-[#eaf3e6]" disabled={pending} aria-pressed={horizon === "7"} onClick={() => setHorizon("7")}>
+                      <button type="button" className="btn-secondary aria-pressed:border-accent aria-pressed:bg-tint" disabled={pending} aria-pressed={horizon === "7"} onClick={() => setHorizon("7")}>
                         {t("На неделю")}
                       </button>
-                      <span className="text-xs muted">{t("Новый расчёт начинается с завтрашнего дня.")}</span>
+                      <span className="text-sm muted">{t("Новый расчёт начинается с завтрашнего дня.")}</span>
                     </div>
                   </Card>
                 )}
-                {view === "home" &&
-                  (latest ? (
-                    <Results report={latest} />
-                  ) : (
-                    <Card>
-                      <Empty
-                        title={t("Здесь появится ваш первый анализ")}
-                        description={t(
-                          "Начните с файла или анкеты. Графики появятся после расчёта на ваших данных.",
-                        )}
-                      />
-                    </Card>
-                  ))}
+                {view === "home" && latest && <InstallApp />}
                 {view === "history" &&
                   (history.error ? (
                     <ErrorState error={history.error} retry={history.reload} />
@@ -330,7 +352,7 @@ function AnalysisWorkspaceContent() {
                               <h2 className="font-medium">
                                 {pickupTime(run.created_at)}
                               </h2>
-                              <p className="mt-1 text-xs muted">
+                              <p className="mt-1 text-sm muted">
                                 {run.items.length} {t("товаров и точек")} ·{" "}
                                 {run.horizon_days} {t("дней")}
                               </p>
@@ -355,8 +377,8 @@ function AnalysisWorkspaceContent() {
                     </Card>
                   ))}
                 {state.data.imports.length > 0 && view === "import" && (
-                  <details className="text-sm">
-                    <summary>{t("Последние загрузки")}</summary>
+                  <details className="smooth-details">
+                    <summary className="inline-flex min-h-11 items-center text-base font-semibold text-accent underline underline-offset-4">{t("Последние загрузки")}</summary>
                     <div className="mt-4 overflow-auto">
                       <table>
                         <thead>
@@ -439,7 +461,7 @@ function Daily({
     }
   }
   return (
-    <Modal title={t("Записать день")} onClose={close}>
+    <Modal title={t("Подробная запись")} onClose={close}>
       {state.products.length ? (
         <form noValidate onSubmit={(e) => void submit(e)} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">

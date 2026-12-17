@@ -37,6 +37,32 @@ Frontend (terminal 2): `cd frontend; npm install; npm run dev` → http://127.0.
 - Results screen tells users the forecast is made by AI and that a person decides; `/ai` page explains model,
   data, quality, risk, limits.
 
+## A bakery's day (`/forecast`, code in `frontend/src/features/analysis/`, `backend/app/services/day.py`)
+- Plan: the baker can change any quantity; the AI's advice stays visible. Choices and "ready" ticks live in `bake_plans`
+  (migration `e3f4a5b6c7d8`) and never change the forecast itself. `kitchen.tsx` is the full-screen view for a tablet.
+- Close the day: the bakery counts leftovers (or enters sales), the third number is calculated. Days loaded from a file are read-only.
+- The week: AI error against "same as yesterday" on the same days. It says so when the AI loses, and labels a check on history as a check.
+- Holidays (`day-tools.ts`) only remind; the model does not use them. Constitution Day is 15 March since the law of 11 June 2026.
+
+## Trust in Save (applications, reviews, complaints)
+- A bakery or charity applies on `/account` (BIN/IIN with checksum); the team approves on `/admin` (needs `ADMIN_TOKEN`).
+  Forecast works without approval, selling in Save does not.
+- Only a buyer who collected by code can review. Complaints need a photo; expiry date and ingredients are copied into the
+  order at booking (`services/trust.py`), so the seller cannot change them. Dangerous complaints pause the offer.
+- `SAVE_MIN_PARTNERS` (5) only controls the "opens soon" notice; it does not block buyers.
+- Operator steps: `docs/OPERATOR.md`. Pilot agreement: `docs/pilot/`.
+
+## Security (tests that attack the API: `backend/tests/test_security.py`)
+- `core/guard.py` runs before every route: body size per address, 600 requests a minute per visitor, safe headers.
+  A new upload route needs its own line in `body_limit`, otherwise files over 1 MB get 413.
+- A seller cannot review itself, and its own orders are not counted as rescued food. A buyer holds at most 5 open orders.
+- Right passwords do not use up login attempts. Guessable passwords are refused. `ADMIN_TOKEN` needs 16+ characters.
+- `BILLING_SIMULATOR` is off in `render.yaml`: with it anyone could switch on the paid plan for free. A payment must match its invoice.
+- Uploaded tables go through `services/table_files.py` first, pictures through `services/photos.py`; uploads need a session.
+- Long calculations take a place in `core/heavy.py`: add `dependencies=[Depends(one_at_a_time)]` to a new slow route.
+- `Input` in `app/schemas` strips invisible characters; emails are checked by `clean_email`. Passwords change only via `replace_password`.
+- One buyer is one voice in a rating; an ordinary order has at most 20 pieces; offers vanish when the seller loses the role.
+
 ## Payments
 One plan, Business: 15 000 ₸ per location per month (3 months ×3, 12 months ×10), 14-day trial for up to 3 locations.
 TipTop Pay card widget + invoice for ИП/ТОО; `BILLING_SIMULATOR` only in test mode. See `docs/BILLING.md`.

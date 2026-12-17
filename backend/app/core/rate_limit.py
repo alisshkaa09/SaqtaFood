@@ -2,6 +2,7 @@
 
 from collections import deque
 import hashlib
+import ipaddress
 import math
 from threading import Lock
 from time import monotonic
@@ -34,7 +35,8 @@ class RateLimiter:
             bucket = self._buckets.get(key)
             if bucket is None:
                 if len(self._buckets) >= settings.rate_limit_max_keys:
-                    self._reject(1)
+                    # Forget the oldest visitor instead of refusing everybody who comes next.
+                    del self._buckets[min(self._buckets, key=lambda name: self._buckets[name][1])]
                 attempts = deque()
             else:
                 attempts = bucket[0]
@@ -45,6 +47,14 @@ class RateLimiter:
             attempts.append(now)
             self._buckets[key] = (attempts, now + window)
 
+    def refund(self, scope: str, identifier: str):
+        """Take back the latest attempt: the right password is not a guess."""
+        key = hashlib.sha256(f"{scope}\0{identifier}".encode()).hexdigest()
+        with self._lock:
+            bucket = self._buckets.get(key)
+            if bucket and bucket[0]:
+                bucket[0].pop()
+
     @staticmethod
     def _reject(retry_after):
         raise HTTPException(
@@ -54,11 +64,48 @@ class RateLimiter:
         )
 
 
+class KnownDevices:
+    """Addresses that already entered an account with the right password."""
+
+    def __init__(self, size=5000):
+        self._lock, self._size, self._keys = Lock(), size, {}
+
+    @staticmethod
+    def _key(email, peer):
+        return hashlib.sha256(f"{email}\0{peer}".encode()).hexdigest()
+
+    def add(self, email, peer):
+        with self._lock:
+            key = self._key(email, peer)
+            self._keys.pop(key, None)
+            self._keys[key] = True
+            while len(self._keys) > self._size:
+                del self._keys[next(iter(self._keys))]
+
+    def knows(self, email, peer):
+        with self._lock:
+            return self._key(email, peer) in self._keys
+
+    def reset(self):
+        with self._lock:
+            self._keys.clear()
+
+
 limiter = RateLimiter()
+known_devices = KnownDevices()
 
 
 def peer_key(request: Request) -> str:
-    # Only trust the transport peer. Arbitrary X-Forwarded-For is spoofable.
+    # Behind a hosting proxy every visitor shares one transport peer, so the limits would be
+    # shared too. Only the header named in the settings is used; X-Forwarded-For is spoofable.
+    header = get_settings().client_ip_header
+    if header:
+        try:
+            address = ipaddress.ip_address(request.headers.get(header, "").strip())
+            # One IPv6 customer owns a whole /64 network and could change addresses for every request.
+            return str(ipaddress.ip_network((address, 64), strict=False)) if address.version == 6 else str(address)
+        except ValueError:
+            pass
     return request.client.host if request.client else "unknown"
 
 
@@ -67,13 +114,21 @@ async def limit_login(request: Request):
     limiter.check("login-ip", peer_key(request), limit=settings.login_max_attempts, window=settings.login_window_seconds)
     try:
         body = await request.json()
-    except ValueError:
+    except (ValueError, RecursionError):
         return
     email = body.get("email") if isinstance(body, dict) else None
     if isinstance(email, str):
         email = email.strip().casefold()
-        if len(email) <= 254:
-            limiter.check("login-email", email, limit=settings.login_max_attempts, window=settings.login_window_seconds)
+        # Strangers who guess the password of somebody else do not lock the owner out of the usual place.
+        if len(email) <= 254 and not known_devices.knows(email, peer_key(request)):
+            # Wider than the limit of one address, so a stranger cannot lock the owner out from a single computer.
+            limiter.check("login-email", email, limit=settings.login_max_attempts * 3, window=settings.login_window_seconds)
+
+
+def login_succeeded(request: Request, email: str):
+    limiter.refund("login-ip", peer_key(request))
+    limiter.refund("login-email", email)
+    known_devices.add(email, peer_key(request))
 
 
 def limit_register(request: Request):

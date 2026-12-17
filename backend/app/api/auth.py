@@ -8,11 +8,11 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import aware, get_settings, now_utc
-from app.core.rate_limit import limit_login, limit_register, limiter, peer_key
+from app.core.rate_limit import limit_login, limit_register, limiter, login_succeeded, peer_key
 from app.db.session import get_db, scoped_db
 from app.models import ApplicationSettings, AuthSession, AuthUser, Bakery, BakeryLocation, PasswordResetToken, Subscription
-from app.schemas import ConsentInput, Input
-from app.services.auth import DUMMY_PASSWORD_HASH, check_password, hash_password, issue_session, organization_json, token_digest
+from app.schemas import DEMO_DOMAIN, ConsentInput, Input, clean_email
+from app.services.auth import DUMMY_PASSWORD_HASH, check_password, hash_password, issue_session, organization_json, replace_password, require_strong_password, token_digest
 from app.services.billing import start_trial
 from app.services.subscriptions import subscription_json
 
@@ -28,10 +28,7 @@ class Credentials(Input):
     @field_validator("email")
     @classmethod
     def valid_email(cls, value):
-        value = value.strip().casefold()
-        if value.count("@") != 1 or "." not in value.rsplit("@", 1)[-1] or any(char.isspace() for char in value):
-            raise ValueError("Укажите корректный email")
-        return value
+        return clean_email(value)
 
 
 class EmailOnly(Input):
@@ -79,6 +76,9 @@ def register(payload: RegisterRequest, db: DB):
     real_only()
     if not get_settings().auth_registration_enabled:
         raise HTTPException(403, "Регистрация организаций отключена оператором")
+    require_strong_password(payload.password, payload.email)
+    if payload.email.endswith(DEMO_DOMAIN):
+        raise HTTPException(422, "Укажите корректный email")
     if db.scalar(select(AuthUser.id).where(AuthUser.email == payload.email)):
         raise HTTPException(409, "Этот email уже зарегистрирован")
     owner = Bakery(name=payload.bakery_name, city=payload.city)
@@ -98,9 +98,11 @@ def register(payload: RegisterRequest, db: DB):
 
 
 @router.post("/auth/login", dependencies=[Depends(limit_login)])
-def login(payload: Credentials, db: DB):
+def login(payload: Credentials, request: Request, db: DB):
     real_only()
     user = db.scalar(select(AuthUser).where(AuthUser.email == payload.email))
+    # Right passwords are not limited as guesses, but nobody signs in this often.
+    limiter.check("login-all", payload.email, limit=100, window=3600)
     # Same scrypt work for an unknown email; never expose hashes or existence.
     encoded = user.password_hash if user else DUMMY_PASSWORD_HASH
     valid = check_password(payload.password, encoded)
@@ -116,6 +118,8 @@ def login(payload: Credentials, db: DB):
     ).values(password_hash=AuthUser.password_hash), execution_options={"synchronize_session": False}).rowcount
     if matched != 1:
         raise HTTPException(401, "Неверный email или пароль")
+    login_succeeded(request, payload.email)
+    db.execute(delete(AuthSession).where(AuthSession.user_id == user.id, AuthSession.expires_at <= now_utc()))
     return session_response(db, user)
 
 
@@ -134,6 +138,22 @@ def logout(db: ScopedDB):
 
 
 FORGOT_MESSAGE = "Если такой аккаунт есть, мы отправили на email ссылку для нового пароля. Ссылка действует ограниченное время."
+NO_EMAIL_MESSAGE = "Письма сейчас не отправляются. Напишите команде SaqtaFood, и мы передадим ссылку для нового пароля."
+
+
+@router.get("/auth/options")
+def auth_options():
+    """What the sign-in window may promise: no email is mentioned while the server cannot send it."""
+    settings = get_settings()
+    return {"email_delivery": bool(settings.smtp_host), "support_contact": settings.support_contact}
+
+
+def create_reset_link(db, user):
+    settings = get_settings()
+    token = secrets.token_urlsafe(32)
+    db.add(PasswordResetToken(user_id=user.id, token_hash=token_digest(token),
+                              expires_at=now_utc() + timedelta(minutes=settings.password_reset_minutes)))
+    return f"{settings.public_url.rstrip('/')}/reset-password?token={token}"
 
 
 @router.post("/auth/forgot")
@@ -145,17 +165,14 @@ def forgot_password(payload: EmailOnly, request: Request, background: Background
     user = db.scalar(select(AuthUser).where(AuthUser.email == payload.email))
     source = db.scalar(select(ApplicationSettings.workspace_mode).where(ApplicationSettings.bakery_id == user.bakery_id)) if user else None
     if user is not None and source == "real":
-        token = secrets.token_urlsafe(32)
-        db.add(PasswordResetToken(user_id=user.id, token_hash=token_digest(token),
-                                  expires_at=now_utc() + timedelta(minutes=settings.password_reset_minutes)))
+        link = create_reset_link(db, user)
         db.commit()
-        link = f"{settings.public_url.rstrip('/')}/reset-password?token={token}"
         from app.services.mailer import send_email
         # Sent after the response so timing does not reveal whether the email is registered.
         background.add_task(send_email, user.email, "SaqtaFood: новый пароль",
                             f"Чтобы задать новый пароль, откройте ссылку (действует {settings.password_reset_minutes} мин.):\n{link}\n\n"
                             "Если вы не запрашивали сброс, просто проигнорируйте это письмо.\n")
-    return {"message": FORGOT_MESSAGE}
+    return {"message": FORGOT_MESSAGE if settings.smtp_host else NO_EMAIL_MESSAGE}
 
 
 @router.post("/auth/reset")
@@ -166,13 +183,33 @@ def reset_password(payload: ResetRequest, request: Request, db: DB):
     if row is None or row.used_at is not None or aware(row.expires_at) <= now_utc():
         raise HTTPException(400, "Ссылка недействительна или устарела. Запросите новую.")
     user = db.get(AuthUser, row.user_id)
-    user.password_hash = hash_password(payload.password)
-    now = now_utc()
-    db.execute(update(PasswordResetToken).where(PasswordResetToken.user_id == user.id, PasswordResetToken.used_at.is_(None))
-               .values(used_at=now), execution_options={"synchronize_session": False})
-    db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
+    require_strong_password(payload.password, user.email)
+    # One link sets one password, also when it is opened twice at the same moment.
+    if db.execute(update(PasswordResetToken).where(PasswordResetToken.id == row.id, PasswordResetToken.used_at.is_(None)).values(used_at=now_utc()),
+                  execution_options={"synchronize_session": False}).rowcount != 1:
+        raise HTTPException(400, "Ссылка недействительна или устарела. Запросите новую.")
+    replace_password(db, user, payload.password)
     db.commit()
     return {"message": "Пароль обновлён. Войдите с новым паролем."}
+
+
+class ChangePassword(Input):
+    current_password: str = Field(min_length=1, max_length=128)
+    password: str = Field(min_length=10, max_length=128)
+
+
+@router.post("/auth/change-password")
+def change_password(payload: ChangePassword, db: ScopedDB):
+    real_only()
+    user = db.get(AuthUser, db.info["user_id"])
+    settings = get_settings()
+    limiter.check("change-password", str(user.id), limit=settings.login_max_attempts, window=settings.login_window_seconds)
+    if not check_password(payload.current_password, user.password_hash):
+        raise HTTPException(422, "Текущий пароль введён неверно")
+    # Other devices have to sign in again; this one stays.
+    replace_password(db, user, payload.password, keep_session=db.info["auth_session_id"])
+    db.commit()
+    return {"message": "Пароль обновлён. На других устройствах нужно войти заново."}
 
 
 @router.get("/subscription")

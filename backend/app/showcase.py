@@ -19,7 +19,6 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
-from sqlalchemy import select
 
 from app.core.config import get_settings, today_local
 from app.db.session import SessionLocal
@@ -76,12 +75,13 @@ def ensure_account(client, creds, key, role, payload):
     email = f"{key}-{secrets.token_hex(3)}@demo.saqta.test"
     password = secrets.token_urlsafe(16)
     # Demo accounts belong to the operator running this command, who gives the consent.
-    response = client.post("/api/auth/register", json={"email": email, "password": password, "requested_role": role, "consent": True, **payload})
+    # The public form refuses demo addresses, so the account gets its address afterwards.
+    response = client.post("/api/auth/register", json={"email": email.replace("@demo.saqta.test", "@example.com"), "password": password, "requested_role": role, "consent": True, **payload})
     response.raise_for_status()
-    if role != "consumer":
-        with SessionLocal() as db:
-            db.scalar(select(AuthUser).where(AuthUser.email == email)).role = role
-            db.commit()
+    with SessionLocal() as db:
+        user = db.get(AuthUser, response.json()["user"]["id"])
+        user.email, user.role = email, role
+        db.commit()
     creds[key] = {"email": email, "password": password, "role": role}
     return {"Authorization": "Bearer " + response.json()["token"]}
 

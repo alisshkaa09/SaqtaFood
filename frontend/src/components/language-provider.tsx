@@ -27,11 +27,17 @@ function makeValue(language: Language) {
   return { language, setLanguage, units: (value: number | null, unit: string) => value === null ? translate("Неизвестно", language) : `${formatters(language).number(value)} ${translate(unit, language)}`, t: <T,>(value: T): T => translate(value, language), ...formatters(language) };
 }
 const LanguageContext = createContext(makeValue('ru'));
+/** Browser tab titles by the first part of the address. */
+const TITLES: Record<string, string> = {
+  '/': 'Сохраняем еду с помощью данных', '/forecast': 'SaqtaFood Forecast', '/save': 'SaqtaFood Save', '/account': 'Мой аккаунт', '/billing': 'Тариф и оплата',
+  '/reset-password': 'Новый пароль', '/ai': 'Как работает ИИ', '/offer': 'Публичная оферта', '/docs': 'Документация', '/about': 'О проекте',
+  '/privacy': 'Политика конфиденциальности', '/terms': 'Пользовательское соглашение', '/admin': 'Администратор',
+};
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const language = useSyncExternalStore(subscribe, getSnapshot, () => 'ru' as Language);
   const pathname = usePathname();
   const value = useMemo(() => makeValue(language), [language]);
-  const title = pathname === '/' ? 'Сохраняем еду с помощью данных' : pathname.startsWith('/forecast') ? 'SaqtaFood Forecast' : pathname.startsWith('/save') ? 'SaqtaFood Save' : pathname.startsWith('/docs') ? 'Документация' : pathname === '/about' ? 'О проекте' : pathname === '/privacy' ? 'Политика конфиденциальности' : pathname === '/terms' ? 'Пользовательское соглашение' : 'Эта страница не найдена';
+  const title = TITLES[pathname === '/' ? '/' : `/${pathname.split('/')[1]}`] ?? 'Эта страница не найдена';
   const pageTitle = title.startsWith('SaqtaFood') ? title : `${value.t(title)} · SaqtaFood`;
   const description = value.t('Прогноз спроса и продажа подходящих остатков для пекарен Казахстана.');
   useEffect(() => { document.documentElement.lang = language; }, [language]);

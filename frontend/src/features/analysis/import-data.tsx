@@ -1,11 +1,12 @@
 "use client";
-import { useState, type ChangeEvent } from "react";
-import { Check, FileSpreadsheet, Upload } from "lucide-react";
+import { useState } from "react";
+import { Check, FileSpreadsheet, LoaderCircle, Upload } from "lucide-react";
 import { useI18n } from "@/components/language-provider";
-import { Card, Field, Notice } from "@/components/ui";
+import { Field, Notice } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
 import type { ImportCommit, ImportPreview } from "@/types/imports";
 import type { AnalysisState, Profile } from "./types";
+import styles from "./wizard.module.css";
 type Sheet = {
   name: string;
   columns: string[];
@@ -55,6 +56,7 @@ export function ImportData({
     [result, setResult] = useState<ImportCommit | null>(null),
     [error, setError] = useState(""),
     [pending, setPending] = useState(false),
+    [over, setOver] = useState(false),
     [dateFormat, setDateFormat] = useState("iso"),
     [numberFormat, setNumberFormat] = useState("dot"),
     [location, setLocation] = useState(
@@ -69,8 +71,7 @@ export function ImportData({
     setResult(null);
     setError("");
   }
-  async function inspect(e: ChangeEvent<HTMLInputElement>) {
-    const selected = e.target.files?.[0];
+  async function inspect(selected: File | undefined) {
     if (!selected) return;
     invalidate();
     setFile(null);
@@ -217,35 +218,37 @@ export function ImportData({
     );
   }
   return (
-    <Card>
-      <div className="mb-5 flex items-center gap-3">
-        <span className="rounded-xl bg-[#eef4e4] p-3 text-[#237a57]">
-          <FileSpreadsheet size={24} />
-        </span>
+    <div className="space-y-5">
+      <label
+        className={styles.drop}
+        data-over={over}
+        data-busy={pending}
+        onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => { e.preventDefault(); setOver(false); if (!pending) void inspect(e.dataTransfer.files[0]); }}
+      >
         <div>
-          <h2 className="font-semibold">{t("Загрузить Excel или CSV")}</h2>
-          <p className="mt-1 text-xs muted">
-            {t("Файл → столбцы → проверка → сохранение")}
-          </p>
+          <h2>{t("Добавьте таблицу с продажами")}</h2>
+          <p>{t("Excel или CSV до 2 МБ. Сначала покажем, что в файле, и сохраним только после вашего согласия.")}</p>
+          <span className={styles.pick}>{pending ? <LoaderCircle size={19} className="animate-spin" aria-hidden="true" /> : file ? <FileSpreadsheet size={19} aria-hidden="true" /> : <Upload size={19} aria-hidden="true" />}{file ? file.name : t("Выбрать файл")}</span>
         </div>
-      </div>
-      <label className="flex cursor-pointer flex-col items-center gap-3 rounded-2xl border border-dashed border-[#adc19f] bg-[#f7f9f1] p-8 text-center">
-        <Upload size={27} className="text-[#65824a]" />
-        <span className="text-sm font-medium">
-          {t("Выберите файл с ежедневными продажами")}
-        </span>
-        <span className="text-xs muted">CSV / XLSX · 2 MB</span>
+        {!inspection && (
+          <table className={styles.sample}>
+            <caption>{t("Пример: одна строка на товар за день")}</caption>
+            <thead><tr><th>{t("Дата")}</th><th>{t("Товар")}</th><th>{t("Продано")}</th></tr></thead>
+            <tbody>{[["01.12.2026", "Круассан", 42], ["01.12.2026", "Баурсаки", 65], ["02.12.2026", "Круассан", 38]].map(([day, name, sold], i) => <tr key={i}><td>{day}</td><td>{t(String(name))}</td><td>{sold}</td></tr>)}</tbody>
+          </table>
+        )}
         <input
           aria-label={t("Файл с продажами")}
           type="file"
           accept=".csv,.xlsx"
           disabled={pending}
-          onChange={(e) => void inspect(e)}
-          className="max-w-full text-xs"
+          onChange={(e) => { void inspect(e.target.files?.[0]); e.target.value = ""; }}
         />
       </label>
       {inspection && (
-        <div className="mt-6 space-y-5">
+        <div className={`${styles.sheet} space-y-6`}>
           <div className="flex flex-wrap items-end justify-between gap-4">
             <Field label={t("Лист таблицы")}>
               <select
@@ -268,7 +271,7 @@ export function ImportData({
                 ))}
               </select>
             </Field>
-            <p className="text-xs muted">
+            <p className="text-sm muted">
               {file?.name} · {inspection.encoding}
             </p>
           </div>
@@ -288,7 +291,7 @@ export function ImportData({
               </button>
             </Notice>
           )}
-          <h3 className="font-medium">{t("Сопоставьте столбцы")}</h3>
+          <h2>{t("Сопоставьте столбцы")}</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {[
               "date",
@@ -300,7 +303,7 @@ export function ImportData({
             ].map(mappingField)}
           </div>
           <details>
-            <summary className="cursor-pointer text-sm text-[#237a57]">
+            <summary className="cursor-pointer text-sm text-accent">
               {t("Дополнительные столбцы и форматы")}
             </summary>
             <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -415,7 +418,7 @@ export function ImportData({
               />
             </Field>
           )}
-          <p className="text-xs muted">
+          <p className="text-sm muted">
             {t(
               "Количество указывается целыми единицами. Для дробного веса используйте граммы. Неизвестные цены и остатки остаются пустыми.",
             )}
@@ -430,20 +433,21 @@ export function ImportData({
         </div>
       )}
       {preview && (
-        <div className="mt-6 space-y-4 border-t border-[#dfe6db] pt-5">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className={`${styles.sheet} space-y-6`}>
+          <h2>{t("Проверьте перед сохранением")}</h2>
+          <dl className={styles.summary}>
             {[
               ["Всего строк", preview.total_rows],
               ["Готовы к импорту", preview.valid_rows],
               ["Дубликаты", preview.duplicate_rows],
               ["Ошибки", preview.rejected_rows],
             ].map(([label, value]) => (
-              <div key={label} className="rounded-xl bg-[#f3f6ed] p-4">
-                <p className="text-xs muted">{t(label)}</p>
-                <p className="mt-2 text-2xl font-semibold">{value}</p>
+              <div key={label}>
+                <dt>{t(label)}</dt>
+                <dd>{value}</dd>
               </div>
             ))}
-          </div>
+          </dl>
           {preview.errors.length > 0 && (
             <Notice kind="error">
               <ul className="space-y-2">
@@ -456,7 +460,7 @@ export function ImportData({
             </Notice>
           )}
           {preview.warnings.length > 0 && (
-            <details className="rounded-xl bg-[#f3f6ed] p-4 text-xs">
+            <details className="rounded-xl bg-tint p-4 text-sm">
               <summary>
                 {t("Что нужно проверить")} · {preview.warnings.length}
               </summary>
@@ -549,6 +553,6 @@ export function ImportData({
           <Notice kind="error">{t(error)}</Notice>
         </div>
       )}
-    </Card>
+    </div>
   );
 }

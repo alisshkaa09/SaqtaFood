@@ -34,11 +34,18 @@
    | `FORECAST_REQUIRES_SUBSCRIPTION` | `true` |
    | `TRIAL_DAYS` | `14` |
    | `BILLING_TEST_MODE` | `true` |
-   | `BILLING_SIMULATOR` | `true` (демо-оплата без денег) |
+   | `BILLING_SIMULATOR` | `false`. С `true` любой человек включит платный тариф бесплатно |
    | `CORS_ORIGINS` | `https://saqtafood.vercel.app` |
    | `PUBLIC_URL` | `https://saqtafood.vercel.app` |
+   | `ADMIN_TOKEN` | длинная случайная строка (кнопка **Generate**); открывает `/admin` |
+   | `OPERATOR_EMAIL` | почта команды для писем о заявках и жалобах |
+   | `SUPPORT_CONTACT` | телефон или почта, которую видят пользователи |
+   | `CLIENT_IP_HEADER` | `CF-Connecting-IP` |
+   | `SAVE_MIN_PARTNERS` | `5` |
 
-   Остальные (`TIPTOP_*`, `SELLER_*`, `SMTP_*`, `MAIL_FROM`) пока можно оставить пустыми.
+   Если сервис уже создан, Render не добавит новые ключи с пустым значением из `render.yaml` сам: внесите их вручную.
+
+   Остальные (`TIPTOP_*`, `SELLER_*`) пока можно оставить пустыми. Почта — в разделе «Письма» ниже.
 5. **Save, rebuild, and deploy**. При запуске контейнер сам выполнит `alembic upgrade head` и создаст таблицы в Neon.
 6. Дождитесь статуса **Live** (вкладка Events). Откройте `https://saqta-api-hvie.onrender.com/api/health` — должно быть
    `"database":"connected"` и `"workspace_mode":"real"`.
@@ -80,6 +87,20 @@
   расписания только из ветки по умолчанию (`main`), там этот файл уже есть. Проверьте во вкладке **Actions**,
   что workflow включён (GitHub отключает его через 60 дней без активности в репозитории).
 
+## Письма (новый пароль, заявки, жалобы)
+Бесплатный Render закрывает почтовые порты 25, 465 и 587
+([объявление](https://render.com/changelog/free-web-services-will-no-longer-allow-outbound-traffic-to-smtp-ports)),
+поэтому нужен сервис с портом 2525, например [Brevo](https://developers.brevo.com/docs/smtp-integration).
+
+1. Создайте аккаунт Brevo и подтвердите адрес отправителя.
+2. **SMTP & API → SMTP** → создайте ключ.
+3. Внесите в Render: `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=2525`, `SMTP_USER` (логин из Brevo),
+   `SMTP_PASSWORD` (ключ), `MAIL_FROM=SaqtaFood <подтверждённый адрес>`.
+4. Проверьте: на сайте нажмите «Забыли пароль?» и дождитесь письма.
+
+Пока почта не настроена, сайт честно пишет об этом и показывает `SUPPORT_CONTACT`. Ссылку для нового пароля
+можно сделать в `/admin` → «Организации».
+
 ## Ограничения бесплатных тарифов
 | Сервис | Ограничение |
 |---|---|
@@ -90,11 +111,8 @@
 ## Резервные копии Neon
 - На бесплатном тарифе Neon хранит историю изменений (point-in-time restore) ограниченное время.
   Восстановление: проект → **Backup & Restore** (или **Branches → Restore**) → выбрать момент времени.
-- Ручная копия раз в неделю (нужен установленный PostgreSQL client, строка из Neon):
-  ```powershell
-  pg_dump "<строка Neon>" --format=custom --file "saqta-$(Get-Date -Format yyyy-MM-dd).dump"
-  ```
-  Храните файл не в репозитории. Восстановление: `pg_restore --clean --dbname "<строка>" файл.dump`.
+- Ручная копия раз в неделю: `/admin` → «Сервер» → скачать копию. Храните файл не в репозитории.
+  Восстановление описано в [OPERATOR.md](OPERATOR.md).
 
 ## Где хранятся данные (закон РК)
 Neon и Render — Франкфурт (Германия). Пункт 2 статьи 12 Закона РК «О персональных данных и их защите»

@@ -22,6 +22,12 @@ beforeEach(resetStorage);
 afterEach(() => { vi.restoreAllMocks(); act(resetStorage); });
 
 describe('three-language interface', () => {
+  it('leaves a finished translation alone when it passes through t() again', () => {
+    const broken = Object.entries(kk as Record<string, string>).filter(([key, value]) => !/\{\d\}/.test(key) && !(value in kk) && translateText(value, 'kk') !== value);
+    expect(broken).toEqual([]);
+    expect(translateText(translateText('Тариф и оплата', 'kk'), 'kk')).toBe('Тариф және төлем');
+  });
+
   it('switches RU → EN → KK → RU without losing a draft and persists the choice', () => {
     render(<LanguageProvider><Draft /></LanguageProvider>);
     fireEvent.change(screen.getByLabelText('Draft'), { target: { value: 'Менің наубайханам' } });

@@ -8,6 +8,8 @@ from datetime import date, timedelta
 import hashlib
 import json
 from typing import Annotated, Literal
+
+from anyio import from_thread
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import Field
@@ -15,6 +17,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.core.config import now_utc, today_local, get_settings
+from app.core.heavy import one_at_a_time
+from app.core.rate_limit import limiter
 from app.db.session import scoped_db, require_row
 from app.models import ApplicationSettings, BakeryLocation, ForecastObservation, ForecastRun, ImportBatch, Product
 from app.schemas import Input
@@ -23,6 +27,7 @@ from app.services.data_import import MAX_BYTES, validate_date
 from app.services.inventory import sales_history_rows, product_json
 from app.services.assortment import known_inventory
 from app.forecasting.selection import select_forecast
+from app.services.day import planning_products
 from app.services.subscriptions import consume_forecast_quota, require_forecast_access
 
 router = APIRouter(prefix="/api/analysis", tags=["SaqtaFood Forecast"])
@@ -44,7 +49,7 @@ def state(db: DB):
         "latest": json.loads(latest.result_json) if latest else None,
         "products": [
             product_json(p)
-            for p in db.scalars(select(Product).where(Product.is_active.is_(True)).order_by(Product.name))
+            for p in planning_products(db)
         ],
         "locations": [
             {"id": location.id, "name": location.name, "address": location.address}
@@ -69,7 +74,7 @@ def update_profile(payload: ProfileInput, db: DB):
     return save_profile(db, payload)
 
 
-@router.get("/profile.xlsx")
+@router.get("/profile.xlsx", dependencies=[Depends(one_at_a_time)])
 def export_profile(db: DB):
     return Response(
         workbook_bytes(db),
@@ -78,9 +83,9 @@ def export_profile(db: DB):
     )
 
 
-@router.post("/profile/inspect")
-async def inspect_profile(db: DB, file: UploadFile = File(...)):
-    content = await file.read(MAX_BYTES + 1)
+@router.post("/profile/inspect", dependencies=[Depends(one_at_a_time)])
+def inspect_profile(db: DB, file: UploadFile = File(...)):
+    content = file.file.read(MAX_BYTES + 1)
     return read_profile_workbook(content, file.filename or "").model_dump(mode="json")
 
 
@@ -167,10 +172,10 @@ class Analyze(Input):
     task: Literal["demand", "production", "surplus"] = "demand"
 
 
-@router.post("/runs", status_code=201)
+@router.post("/runs", status_code=201, dependencies=[Depends(one_at_a_time)])
 def analyze(payload: Analyze, db: DB):
     require_forecast_access(db)
-    products = list(db.scalars(select(Product).where(Product.is_active.is_(True)).order_by(Product.id)))
+    products = sorted(planning_products(db), key=lambda product: product.id)
     locations = list(db.scalars(select(BakeryLocation).order_by(BakeryLocation.id)))
     sole_location_id = locations[0].id if len(locations) == 1 else None
     if payload.product_id:
@@ -324,7 +329,7 @@ def runs(db: DB):
     ]
 
 
-@router.get("/runs/{run_id}/actuals")
+@router.get("/runs/{run_id}/actuals", dependencies=[Depends(one_at_a_time)])
 def actuals(run_id: int, db: DB):
     run = require_row(db, ForecastRun, run_id, "Прогноз")
     result = []
@@ -349,11 +354,12 @@ def actuals(run_id: int, db: DB):
 
 
 @router.post("/runs/{run_id}/explain")
-async def explain(run_id: int, db: DB):
+def explain(run_id: int, db: DB):
     from app.services.explanation import explain_report
 
+    limiter.check("explain", str(db.info["bakery_id"]), limit=30, window=3600)
     run = require_row(db, ForecastRun, run_id, "Прогноз")
-    report = await explain_report(json.loads(run.result_json))
+    report = from_thread.run(explain_report, json.loads(run.result_json))
     run.result_json = json.dumps(report, ensure_ascii=False)
     db.commit()
     return report

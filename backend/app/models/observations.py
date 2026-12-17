@@ -1,7 +1,7 @@
 """Sales observations are evidence for forecasting, never invented stock movements."""
 from datetime import date
 
-from sqlalchemy import CheckConstraint, Date, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, Date, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.session import Base
@@ -41,3 +41,20 @@ class ForecastRun(TimestampMixin, Base):
     request_json: Mapped[str] = mapped_column(Text)
     result_json: Mapped[str] = mapped_column(Text)
     __table_args__ = (UniqueConstraint("bakery_id", "idempotency_key", name="uq_forecast_run_key"),)
+
+
+class BakePlan(TimestampMixin, Base):
+    """What people decided for a day: a corrected quantity and the baker's tick. The forecast itself stays untouched."""
+    __tablename__ = "bake_plans"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    bakery_id: Mapped[int] = mapped_column(ForeignKey("bakeries.id"), index=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), index=True)
+    location_id: Mapped[int] = mapped_column(ForeignKey("bakery_locations.id"), index=True)
+    date: Mapped[date] = mapped_column(Date, index=True)
+    # Empty means "as the forecast advises".
+    quantity: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    done: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    __table_args__ = (
+        UniqueConstraint("product_id", "location_id", "date", name="uq_bake_plan_day"),
+        CheckConstraint("quantity IS NULL OR quantity >= 0", name="bake_plan_nonnegative"),
+    )

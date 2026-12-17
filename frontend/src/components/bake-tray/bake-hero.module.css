@@ -1,0 +1,121 @@
+/* The first screen stays in place for one extra screen of scrolling while the day turns into evening. */
+@media (min-width: 961px) and (prefers-reduced-motion: no-preference) {
+  .track { height: 210svh; }
+  .track .hero { position: sticky; top: 0; min-height: 100svh; margin-top: -72px; padding-top: 72px; display: grid; align-items: center; }
+}
+/* The tray stands on the page itself. "Evening" turns the whole first screen from warm paper to forest. */
+.hero {
+  --ground: var(--color-paper); --text: #123c2f; --soft: #56645b; --edge: #123c2f2e; --panel: #fffdf7; --lift: #ffffff;
+  --out: cubic-bezier(.23, 1, .32, 1); --inout: cubic-bezier(.77, 0, .175, 1);
+  position: relative; overflow: clip; background: var(--ground); color: var(--text); isolation: isolate;
+}
+:global([data-theme=dark]) .hero { --text: #f3f8ee; --soft: #b6c9bd; --edge: #ffffff33; --lift: #122b22; }
+:global([data-theme=dark]) .hero .primary { background: #c7f36b; color: #123c2f; }
+:global([data-theme=dark]) .hero .days::before { background: #c7f36b; }
+:global([data-theme=dark]) .hero .days button[aria-checked=true] { color: #123c2f; }
+.hero::before { content: ''; position: absolute; inset: 0; z-index: -1; background: radial-gradient(120% 90% at 74% 46%, #1f5744 0%, #123c2f 46%, #0c2c22 100%); opacity: 0; transition: opacity .7s var(--inout); }
+.hero[data-evening=true] { --text: #f7f7f2; --soft: #c9dacd; --edge: #ffffff47; --lift: #0c2c22; }
+.hero[data-evening=true]::before { opacity: 1; }
+
+.inner { position: relative; width: 100%; max-width: 1280px; min-height: min(780px, calc(100svh - 76px)); margin: 0 auto; padding: 32px 32px 30px; display: grid; grid-template-columns: minmax(0, 440px) minmax(0, 1fr) 292px; column-gap: 24px; }
+.copy { grid-area: 1 / 1; align-self: center; position: relative; z-index: 2; pointer-events: none; }
+.copy a { pointer-events: auto; }
+.hero .copy h1 { font-family: 'Geologica Variable', 'Geologica Fallback', 'Onest Variable', system-ui, sans-serif; font-size: clamp(40px, min(5.3vw, 8.8vh), 70px); font-weight: 600; line-height: 1.02; letter-spacing: -.04em; text-wrap: balance; color: var(--text); transition: color .6s; }
+.lead { margin-top: 24px; max-width: 24em; font-size: 17px; line-height: 1.6; color: var(--soft); transition: color .6s; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
+.primary, .secondary { display: inline-flex; align-items: center; justify-content: center; gap: 12px; min-height: 54px; padding: 0 24px; border-radius: 999px; font-size: 16px; font-weight: 600; transition: transform .16s var(--out), background .2s, color .4s, border-color .2s; }
+.primary { background: #123c2f; color: #fff; }
+.secondary { border: 1.5px solid var(--edge); color: var(--text); background: color-mix(in srgb, var(--ground) 55%, transparent); }
+.hero[data-evening=true] .primary { background: #c7f36b; color: #123c2f; }
+.hero[data-evening=true] .secondary { background: #0c2c2280; }
+.primary:active, .secondary:active { transform: scale(.97); }
+.primary svg { transition: transform .22s var(--out); }
+.facts { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 26px; font-size: 15px; color: var(--soft); transition: color .6s; }
+.facts li { display: inline-flex; align-items: center; gap: 8px; }
+
+.stage { position: absolute; z-index: 0; inset: 0 -70px 0 35%; }
+.canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; opacity: 0; transition: opacity .35s; touch-action: pan-y; }
+.hero[data-view=live] .canvas { opacity: 1; }
+.still { object-fit: contain; object-position: 50% 60%; }
+
+/* The ticket still hangs where it always did; now every row is a switch for the tray. */
+.ticket {
+  grid-area: 1 / 3; align-self: start; position: relative; z-index: 2; margin-top: 4px; padding: 22px 20px 26px; background: var(--panel); color: #202622; transform: rotate(1.4deg);
+  -webkit-mask: radial-gradient(circle 6px at 8px 100%, #0000 98%, #000) -8px 0 / 16px 100% repeat-x; mask: radial-gradient(circle 6px at 8px 100%, #0000 98%, #000) -8px 0 / 16px 100% repeat-x;
+  animation: print .9s var(--out) both;
+}
+.ticket h2 { font-family: 'Geologica Variable', 'Onest Variable', sans-serif; font-size: 19px; font-weight: 650; line-height: 1.2; letter-spacing: -.025em; color: #123c2f; }
+.ticket header { padding-bottom: 12px; border-bottom: 1.5px dashed #123c2f40; }
+.ticket header p { margin-top: 4px; font-size: 14px; color: #56645b; }
+.ticket table { width: 100%; margin-top: 4px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.ticket th, .ticket td { padding: 0; height: 42px; border: 0; text-align: right; font-size: 15px; white-space: nowrap; }
+.ticket thead th { height: 30px; font-size: 13px; font-weight: 500; color: #56645b; }
+.ticket th:first-child { text-align: left; }
+.ticket tbody { position: relative; }
+.ticket tbody::before { content: ''; position: absolute; left: -10px; right: -10px; top: 0; height: 42px; border-radius: 10px; background: #c7f36b; transform: translateY(calc(var(--pick) * 42px)); transition: transform .26s var(--out); }
+.ticket tbody tr { position: relative; }
+.ticket tbody th button { width: 100%; height: 42px; text-align: left; font-size: 15px; font-weight: 550; color: #123c2f; }
+/* The whole row is the target. */
+.ticket tbody th button::after { content: ''; position: absolute; inset: 0 -10px; border-radius: 10px; }
+.ticket tbody th button:focus-visible { outline: none; }
+.ticket tbody th button:focus-visible::after { outline: 3px solid #237a57; outline-offset: -1px; }
+.ticket td { position: relative; color: #56645b; }
+.ticket tr[data-picked=true] td { color: #2d4a3d; }
+.ticket td strong { display: inline-block; font-family: 'Geologica Variable', sans-serif; font-size: 19px; font-weight: 650; color: #123c2f; animation: digit .2s var(--out); }
+.ticket td:last-child { width: 84px; }
+.less, .more { display: inline-block; width: 34px; margin-left: 4px; font-size: 14px; font-weight: 600; }
+.less { color: #1d6a4b; } .more { color: #8a4d10; }
+.ticket footer { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: 12px; padding: 13px 14px; border-radius: 10px; background: #123c2f; color: #d3e0d6; font-size: 14px; line-height: 1.25; }
+.ticket footer strong { font-family: 'Geologica Variable', sans-serif; font-size: 15px; font-weight: 600; text-align: right; white-space: nowrap; color: #c7f36b; }
+
+.controls { grid-area: 1 / 2 / auto / span 2; align-self: end; pointer-events: none; position: relative; z-index: 2; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 12px; }
+.controls > div { pointer-events: auto; }
+.status { order: -1; flex-basis: 100%; text-align: right; font-size: 16px; font-weight: 550; color: var(--text); transition: color .6s; }
+.days, .time { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 4px; border-radius: 16px; background: color-mix(in srgb, var(--lift) 88%, transparent); box-shadow: inset 0 0 0 1px var(--edge); }
+.days { width: 350px; }
+.days::before { content: ''; position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / 7); border-radius: 12px; background: #123c2f; transform: translateX(calc(var(--day) * 100%)); transition: transform .26s var(--out), background .4s; }
+.hero[data-evening=true] .days::before { background: #c7f36b; }
+.days button { position: relative; min-height: 44px; border-radius: 12px; font-size: 15px; font-weight: 600; color: var(--soft); transition: color .2s, transform .16s var(--out); }
+.days button[aria-checked=true] { color: #fff; }
+.hero[data-evening=true] .days button[aria-checked=true] { color: #123c2f; }
+.time button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 12px; font-size: 15px; font-weight: 600; color: var(--soft); transition: background .2s, color .2s, transform .16s var(--out); }
+.time button[aria-pressed=true] { background: #c7f36b; color: #123c2f; }
+.days button:active, .time button:active { transform: scale(.96); }
+.hero :is(a, .days button, .time button):focus-visible { outline: 3px solid #237a57; outline-offset: 3px; }
+.hero[data-evening=true] :is(a, .days button, .time button):focus-visible { outline-color: #c7f36b; }
+
+@media (hover: hover) and (pointer: fine) {
+  .primary:hover { background: #237a57; }
+  .hero[data-evening=true] .primary:hover { background: #d8fb8f; }
+  .primary:hover svg { transform: translate(2px, -2px); }
+  .secondary:hover { border-color: currentColor; }
+  .days button:hover, .time button:hover { color: var(--text); }
+  .days button[aria-checked=true]:hover { color: #fff; }
+  .hero[data-evening=true] .days button[aria-checked=true]:hover, .time button[aria-pressed=true]:hover { color: #123c2f; }
+}
+
+@keyframes print { from { clip-path: inset(0 0 100% 0); transform: translateY(-18px) rotate(1.4deg); } to { clip-path: inset(0 -20px -4px -20px); transform: rotate(1.4deg); } }
+@keyframes digit { from { opacity: 0; transform: translateY(5px); filter: blur(2px); } }
+
+@media (max-width: 1180px) and (min-width: 961px) {
+  .inner { grid-template-columns: minmax(0, 400px) minmax(0, 1fr) 280px; }
+  .stage { inset: 10% -80px 0 30%; }
+}
+@media (max-width: 960px) {
+  .inner { display: flex; flex-direction: column; min-height: 0; padding: 36px 24px 40px; }
+  .copy { align-self: stretch; }
+  .hero .copy h1 { max-width: 11ch; }
+  .stage { position: relative; inset: auto; height: min(82vw, 520px); margin: 8px -24px 0; }
+  .ticket { order: 3; align-self: center; width: 100%; max-width: 440px; margin-top: 28px; transform: none; animation: none; }
+  .controls { order: 2; justify-content: center; margin-top: 12px; }
+  .status { flex-basis: 100%; min-height: 3em; margin: 0; text-align: center; text-wrap: balance; display: grid; place-items: center; }
+}
+@media (max-width: 560px) {
+  .inner { padding: 28px 16px 36px; }
+  .hero .copy h1 { font-size: clamp(38px, 11.6vw, 52px); }
+  .lead { margin-top: 18px; font-size: 16px; }
+  .actions { flex-direction: column; }
+  .stage { margin-inline: -16px; }
+  .days, .time { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .ticket, .ticket td strong { animation: none; } .hero::before, .copy h1, .lead, .facts, .status { transition-duration: .01ms; } }

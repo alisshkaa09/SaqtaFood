@@ -19,7 +19,7 @@ export function Actuals({ run }: { run: number }) {
     || (comparison === "equal" && row.actual === row.predicted));
   return (
     <details className="mt-4 text-sm" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary className="cursor-pointer font-medium text-[#237a57]">{t("Сравнить с фактическими продажами")}</summary>
+      <summary className="cursor-pointer font-medium text-accent">{t("Сравнить с фактическими продажами")}</summary>
       {open && (
         <div className="mt-4 space-y-3">
           {actuals.error ? <ErrorState error={actuals.error} retry={actuals.reload} />
@@ -35,7 +35,7 @@ export function Actuals({ run }: { run: number }) {
                     </select>
                   </Field>
                 </div>
-                <p className="text-xs muted">{t("Показаны только дни с записанными продажами. Разница = факт − прогноз.")}</p>
+                <p className="text-sm muted">{t("Показаны только дни с записанными продажами. Разница = факт − прогноз.")}</p>
                 {rows.length ? <div className="overflow-x-auto">
                   <table aria-label={t("Сравнение прогноза и факта")}>
                     <thead><tr>{["Товар", "Дата", "Прогноз", "Факт", "Разница"].map((label) => <th scope="col" key={label}>{t(label)}</th>)}</tr></thead>

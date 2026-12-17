@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.core.config import now_utc, today_local
+from app.core.heavy import one_at_a_time
 from app.db.session import scoped_db, require_row
 from app.forecasting.baseline import backtest
 from app.models import BakeryLocation, Product
@@ -70,7 +71,7 @@ class BacktestReport(BaseModel):
     observation_source: ObservationSource
 
 
-@router.get("/backtest", response_model=BacktestReport)
+@router.get("/backtest", response_model=BacktestReport, dependencies=[Depends(one_at_a_time)])
 def historical_backtest(
     db: DB,
     product_id: int = Query(gt=0),

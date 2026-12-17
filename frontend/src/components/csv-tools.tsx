@@ -23,7 +23,7 @@ export function CsvTools({ onImported, filters = {} }: CsvToolsProps) {
   }
   return <div className="space-y-4">
     <div className="flex flex-wrap gap-2"><button type="button" className="btn-secondary" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}><FileUp size={14} />{t(expanded ? "Скрыть импорт" : "Импорт CSV / XLSX")}</button><button type="button" className="btn-secondary" disabled={exporting} onClick={() => { void exportRecords(); }}><Download size={14} />{t(exporting ? "Выгружаем…" : "Экспорт CSV")}</button></div>
-    <p className="text-xs leading-relaxed text-[#5D6B62]">{t("Импорт CSV или XLSX: выбор источника, сопоставление столбцов, проверка и отдельное подтверждение. До 2 МБ и 5 000 строк на листе. Выгрузка CSV учитывает выбранные фильтры.")}</p>
+    <p className="text-sm leading-relaxed text-muted">{t("Импорт CSV или XLSX: выбор источника, сопоставление столбцов, проверка и отдельное подтверждение. До 2 МБ и 5 000 строк на листе. Выгрузка CSV учитывает выбранные фильтры.")}</p>
     {error ? <Notice kind="error">{t(error)}</Notice> : null}
     {expanded ? <ImportWorkflow onImported={onImported} /> : null}
   </div>;

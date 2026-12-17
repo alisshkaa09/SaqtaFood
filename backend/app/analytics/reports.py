@@ -1,5 +1,5 @@
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
@@ -7,9 +7,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import aware, get_settings, now_utc, today_local
-from app.forecasting.baseline import InsufficientHistory, predict
+from app.forecasting.baseline import predict_days
 from app.models import BakeryLocation, InventorySnapshot, Order, OrderItem, Product, ProductionRecord, SalesRecord, SurplusListing, WasteRecord
-from app.services.inventory import sales_history_rows
+from app.services.inventory import daily_sales
 from app.services.workspace import is_demo
 
 
@@ -37,7 +37,7 @@ def inventory_report(db: Session, location_id=None, start_date=None, end_date=No
     products = list(db.scalars(select(Product).order_by(Product.id)))
     locations = list(db.scalars(select(BakeryLocation).where(BakeryLocation.id == location_id))) if location_id else list(db.scalars(select(BakeryLocation)))
     snapshots = {(s.product_id, s.location_id): s for s in db.scalars(select(InventorySnapshot))}
-    production_pairs = {(row.product_id, row.location_id) for row in db.scalars(select(ProductionRecord))}
+    production_pairs = set(db.execute(select(ProductionRecord.product_id, ProductionRecord.location_id).distinct()).tuples())
     result = []
     for product in products:
         for location in locations:
@@ -65,21 +65,15 @@ def dashboard(db: Session, location_id=None, start_date=None, end_date=None, los
         for row in records:
             trends[row.date][name] += row.quantity
     products = {p.id: p for p in db.scalars(select(Product))}
-    locations = list(db.scalars(select(BakeryLocation.id).where(BakeryLocation.id == location_id))) if location_id else list(db.scalars(select(BakeryLocation.id)))
-    next_demand = 0
+    next_day, next_demand = end + timedelta(days=1), 0
     historical_forecasts = defaultdict(list)
-    for product_id in products:
-        for loc_id in locations:
-            history = [r for r in sales_history_rows(db, product_id, loc_id) if r["date"] <= end]
-            try:
-                next_demand += round(predict(history, end + timedelta(days=1)))
-            except InsufficientHistory:
-                pass
-            for day in dates:
-                try:
-                    historical_forecasts[day].append(round(predict(history, day)))
-                except InsufficientHistory:
-                    pass
+    for (product_id, _), rows in daily_sales(db, location_id).items():
+        if product_id not in products:
+            continue
+        predicted = predict_days([row for row in rows if row["date"] <= end], [*dates, next_day])
+        next_demand += round(predicted.pop(next_day, 0))
+        for day, demand in predicted.items():
+            historical_forecasts[day].append(round(demand))
     for day, values in historical_forecasts.items():
         trends[day]["forecast"] = sum(values)
     best = defaultdict(int)
@@ -129,7 +123,9 @@ def impact(db: Session, location_id=None, start_date=None, end_date=None):
     baseline = filtered_records(db, WasteRecord, location_id, baseline_start, baseline_end)
     trends = {start + timedelta(days=i): {"date": start + timedelta(days=i), "waste_kg": 0.0, "recovered_kg": 0.0} for i in range(days)}
     units, grams, value = 0, 0, 0
-    for order in db.scalars(select(Order).where(Order.status == "collected")):
+    for order in db.scalars(select(Order).where(Order.status == "collected",
+                                                  Order.collected_at >= datetime.combine(start - timedelta(days=1), time.min, timezone.utc),
+                                                  Order.collected_at < datetime.combine(end + timedelta(days=2), time.min, timezone.utc))):
         day = aware(order.collected_at).astimezone(ZoneInfo(get_settings().saqta_timezone)).date()
         if not start <= day <= end:
             continue

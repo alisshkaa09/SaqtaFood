@@ -207,7 +207,8 @@ def test_save_orders_and_mutations_are_isolated_without_forecast_subscription(re
     pb, lb = catalog_history(client, factory, b, hb)
     def listing(product, location, headers):
         response = client.post("/api/listings", headers=headers, json={"product_id": product["id"], "location_id": location["id"], "quantity": 3,
-                            "discounted_price_kzt": 500, "pickup_start": (now_utc() - timedelta(hours=1)).isoformat(), "pickup_deadline": (now_utc() + timedelta(hours=2)).isoformat()})
+                            "discounted_price_kzt": 500, "pickup_start": (now_utc() - timedelta(hours=1)).isoformat(), "pickup_deadline": (now_utc() + timedelta(hours=2)).isoformat(),
+                            "expires_at": (now_utc() + timedelta(hours=3)).isoformat()})
         assert response.status_code == 201, response.text
         return response.json()
     listing(pa, la, ha)
@@ -280,7 +281,8 @@ def test_free_save_catalog_and_fourth_listing_do_not_require_forecast_subscripti
     assert production.status_code == 201, production.text
     listing = client.post("/api/listings", headers=headers, json={"product_id": fourth["id"], "location_id": location["id"], "quantity": 2,
                           "discounted_price_kzt": 500, "pickup_start": (now_utc() - timedelta(hours=1)).isoformat(),
-                          "pickup_deadline": (now_utc() + timedelta(hours=2)).isoformat()})
+                          "pickup_deadline": (now_utc() + timedelta(hours=2)).isoformat(),
+                          "expires_at": (now_utc() + timedelta(hours=3)).isoformat()})
     assert listing.status_code == 201 and listing.json()["publication_fee_tiyn"] == 0, listing.text
     assert client.get("/api/subscription", headers=headers).json()["active"] is False
     assert client.post("/api/forecast-runs", headers=headers, json={"target_date": str(today_local() + timedelta(days=1))}).status_code == 402

@@ -3,16 +3,20 @@ import { useRef, useState, type FormEvent } from "react";
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
   Copy,
   Download,
   Plus,
   Trash2,
 } from "lucide-react";
 import { useI18n } from "@/components/language-provider";
-import { Card, Field, Notice } from "@/components/ui";
+import { Field, Notice } from "@/components/ui";
+import { PastryImage } from "@/components/pastry-image";
+import { pastryKindFor } from "@/lib/pastry-kind";
 import { api, downloadFile, errorMessage } from "@/lib/api";
 import { formValidationMessage } from "@/lib/validation";
 import type { Profile, EstimateProduct } from "./types";
+import styles from "./wizard.module.css";
 const emptyProduct = (): EstimateProduct => ({
   name: "",
   category: "",
@@ -77,6 +81,7 @@ export function Questionnaire({
           },
     ),
     [step, setStep] = useState(0),
+    [back, setBack] = useState(false),
     [error, setError] = useState(""),
     [pending, setPending] = useState(false),
     [complete, setComplete] = useState(false),
@@ -109,7 +114,13 @@ export function Questionnaire({
       return;
     }
     setError("");
+    setBack(false);
     setStep((s) => Math.min(4, s + 1));
+  }
+  function goBack(to: number) {
+    setBack(true);
+    setStep(to);
+    setError("");
   }
   function paste() {
     try {
@@ -193,25 +204,25 @@ export function Questionnaire({
     </Field>
   );
   return (
-    <Card>
-      <div className="mb-7 flex flex-wrap gap-2">
+    <div className={styles.wizard}>
+      <ol className={styles.path} aria-label={t("Шаги анкеты")}>
         {steps.map((label, i) => (
-          <span
-            key={label}
-            aria-current={step === i ? "step" : undefined}
-            className={`rounded-full px-3 py-2 text-xs ${step === i ? "bg-[#123c2f] text-white" : "bg-[#f1f4eb] text-[#637369]"}`}
-          >
-            {i + 1}. {t(label)}
-          </span>
+          <li key={label}>
+            {/* Only finished steps open by a click: the next ones need checked answers. */}
+            <button type="button" disabled={i >= step || pending} aria-current={step === i ? "step" : undefined} data-done={i < step} onClick={() => goBack(i)}>
+              <i>{i < step ? <Check size={18} /> : i + 1}</i><span>{t(label)}</span>
+            </button>
+          </li>
         ))}
-      </div>
+      </ol>
       <form
         ref={form}
         noValidate
         onSubmit={(e) => void save(e)}
-        className="space-y-5"
+        className={styles.sheet}
       >
-        <h2 className="text-xl font-semibold">{t(steps[step])}</h2>
+        <div className={styles.step} key={step} data-back={back}>
+        <h2>{t(steps[step])}</h2>
         {step === 0 && (
           <>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -256,14 +267,10 @@ export function Questionnaire({
                 "Как меняется работа по дням недели?",
               )}
             </div>
-            <fieldset>
-              <legend className="label">{t("Рабочие дни")}</legend>
-              <div className="flex flex-wrap gap-2">
+            <fieldset className={styles.days}>
+              <legend>{t("Рабочие дни")}</legend>
                 {["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map((label, i) => (
-                  <label
-                    key={label}
-                    className="flex items-center gap-2 rounded-lg border border-[#dfe6db] p-3 text-sm"
-                  >
+                  <label key={label}>
                     <input
                       type="checkbox"
                       checked={profile.working_days.includes(i)}
@@ -279,29 +286,33 @@ export function Questionnaire({
                     {t(label)}
                   </label>
                 ))}
-              </div>
             </fieldset>
           </>
         )}
         {step === 1 && (
           <>
-            <Notice>
+            <p className={styles.note}>
               {t(
                 "Укажите типичный день. Пустое поле означает «не знаю», а ноль — отсутствие продаж или остатков. Эти ответы сохранятся как оценки.",
               )}
-            </Notice>
+            </p>
             {profile.products.map((p, i) => (
               <fieldset
                 key={i}
-                className="rounded-2xl border border-[#dfe6db] p-4"
+                className={styles.product}
               >
-                <legend className="px-2 text-sm font-semibold">
+                <legend>
                   {t("Товар")} {i + 1}
                 </legend>
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div className={styles.who}>
+                  <span className={styles.face} aria-hidden="true"><PastryImage key={pastryKindFor(p.name) ?? "letter"} name={p.name || "?"} size={88} /></span>
+                  <Field label={t("Название продукта")}>
+                    <input className="field" value={p.name} maxLength={120} required onChange={(e) => product(i, "name", e.target.value)} />
+                  </Field>
+                </div>
+                <div className={styles.grid}>
                   {(
                     [
-                      ["name", "Название продукта"],
                       ["category", "Категория"],
                       ["unit", "Единица измерения"],
                       ["frequency", "Как часто пополняете запас?"],
@@ -353,10 +364,9 @@ export function Questionnaire({
                     </Field>
                   ))}
                 </div>
-                <div className="mt-4 flex gap-4">
+                <div className={styles.tools}>
                   <button
                     type="button"
-                    className="flex items-center gap-1 text-xs"
                     disabled={profile.products.length >= 100}
                     onClick={() =>
                       update("products", [
@@ -365,12 +375,11 @@ export function Questionnaire({
                       ])
                     }
                   >
-                    <Copy size={14} />
+                    <Copy size={17} />
                     {t("Копировать")}
                   </button>
                   <button
                     type="button"
-                    className="flex items-center gap-1 text-xs"
                     disabled={profile.products.length === 1}
                     onClick={() =>
                       update(
@@ -379,7 +388,7 @@ export function Questionnaire({
                       )
                     }
                   >
-                    <Trash2 size={14} />
+                    <Trash2 size={17} />
                     {t("Удалить")}
                   </button>
                 </div>
@@ -387,7 +396,7 @@ export function Questionnaire({
             ))}
             <button
               type="button"
-              className="btn-secondary"
+              className="btn-secondary justify-self-start"
               disabled={profile.products.length >= 100}
               onClick={() =>
                 update("products", [...profile.products, emptyProduct()])
@@ -396,15 +405,15 @@ export function Questionnaire({
               <Plus size={16} />
               {t("Добавить товар")}
             </button>
-            <details className="rounded-xl bg-[#f4f6ef] p-4 text-sm">
+            <details className={`smooth-details ${styles.paste}`}>
               <summary>{t("Добавить несколько товаров из таблицы")}</summary>
-              <p className="my-3 text-xs muted">
+              <p className={styles.note}>
                 {t(
                   "Вставьте строки с разделителем табуляция: название, единица, цена, произведено, продано, остаток, категория.",
                 )}
               </p>
               <textarea
-                className="field"
+                className="field mt-3"
                 rows={4}
                 value={bulk}
                 onChange={(e) => setBulk(e.target.value)}
@@ -433,7 +442,7 @@ export function Questionnaire({
         )}
         {step === 3 && (
           <>
-            <p className="text-sm muted">
+            <p className={styles.note}>
               {t("Необязательно. Укажите только известные вам факторы.")}
             </p>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -446,17 +455,17 @@ export function Questionnaire({
         )}
         {step === 4 && (
           <>
-            <dl className="grid gap-4 rounded-xl bg-[#f3f6ec] p-5 sm:grid-cols-3">
+            <dl className={styles.summary}>
               <div>
-                <dt className="text-xs muted">{t("Тип бизнеса")}</dt>
+                <dt>{t("Тип бизнеса")}</dt>
                 <dd>{profile.business_type}</dd>
               </div>
               <div>
-                <dt className="text-xs muted">{t("Количество точек")}</dt>
+                <dt>{t("Количество точек")}</dt>
                 <dd>{number(profile.locations_count)}</dd>
               </div>
               <div>
-                <dt className="text-xs muted">{t("Товаров")}</dt>
+                <dt>{t("Товаров")}</dt>
                 <dd>{profile.products.length}</dd>
               </div>
             </dl>
@@ -500,33 +509,33 @@ export function Questionnaire({
                 <option value="unknown">{t("Пока не могу оценить")}</option>
               </select>
             </Field>
-            <Notice>
+            <p className={styles.note}>
               {t(
                 "Анкета не заменяет историю продаж. Первые рекомендации будут предварительными, без оценки точности.",
               )}
-            </Notice>
+            </p>
           </>
         )}
+        </div>
+        <div className="mt-5 empty:hidden">
         {error && <Notice kind="error">{t(error)}</Notice>}
         {complete && (
           <Notice kind="success">
             {t("Анкета сохранена. Можно скачать Excel или перейти к анализу.")}
           </Notice>
         )}
-        <div className="flex flex-wrap justify-between gap-3 border-t border-[#e5e9e0] pt-5">
+        </div>
+        <div className={styles.foot}>
           <button
             type="button"
             className="btn-secondary"
             disabled={step === 0 || pending}
-            onClick={() => {
-              setStep((s) => s - 1);
-              setError("");
-            }}
+            onClick={() => goBack(step - 1)}
           >
             <ArrowLeft size={15} />
             {t("Назад")}
           </button>
-          <div className="flex flex-wrap gap-3">
+          <div>
             {complete && (
               <button
                 type="button"
@@ -563,6 +572,6 @@ export function Questionnaire({
           </div>
         </div>
       </form>
-    </Card>
+    </div>
   );
 }

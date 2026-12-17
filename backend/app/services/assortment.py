@@ -51,6 +51,8 @@ def assortment_report(db: Session, target_date, horizon_days: int, location_id: 
     locations = list(db.scalars(locations_query.order_by(BakeryLocation.id)))
     if location_id is not None and not locations:
         raise HTTPException(404, "Филиал недоступен в этой организации")
+    if len(products) * len(locations) > 200:
+        raise HTTPException(422, "Слишком много товаров для одного расчёта. Выберите одну точку или отключите лишние товары.")
     items = []
     for location in locations:
         for product in products:

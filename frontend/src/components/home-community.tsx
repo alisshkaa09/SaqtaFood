@@ -18,7 +18,7 @@ export function HomePricing() {
   const monthly = (price: number) => annual ? Math.round(price * 10 / 12) : price;
   return (
     <>
-    <section id="pricing" className={styles.pricing} aria-labelledby="pricing-title">
+    <section id="pricing" className={styles.pricing} data-ground="dark" aria-labelledby="pricing-title">
       <div className={styles.inner}>
         <div className={styles.heading}>
           <div><h2 id="pricing-title">{t("Тарифы")}</h2><p className={styles.pricingLead}>{t("Покупателям всё бесплатно. Бизнес платит одну цену за точку, без разных пакетов.")}</p></div>

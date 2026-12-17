@@ -13,6 +13,10 @@ from app.schemas import Input
 from app.services.data_import import read_tables, key
 
 
+# A spreadsheet is built in memory.
+MAX_HISTORY_ROWS = 20_000
+
+
 class ProductEstimate(Input):
     name: str = Field(min_length=1, max_length=120)
     category: str = Field(default="Другое", min_length=1, max_length=60)
@@ -136,11 +140,16 @@ def workbook_bytes(db):
             "revenue",
         ]
     )
-    for row in db.scalars(
-        select(ForecastObservation)
-        .where(ForecastObservation.source_origin == "real")
-        .order_by(ForecastObservation.date)
-    ):
+    newest = list(
+        db.scalars(
+            select(ForecastObservation)
+            .where(ForecastObservation.source_origin == "real")
+            .order_by(ForecastObservation.date.desc(), ForecastObservation.id)
+            .limit(MAX_HISTORY_ROWS + 1)
+        )
+    )
+    cut = len(newest) > MAX_HISTORY_ROWS
+    for row in sorted(newest[:MAX_HISTORY_ROWS], key=lambda row: row.date):
         product, location = db.get(Product, row.product_id), db.get(BakeryLocation, row.location_id)
         history.append(
             [
@@ -159,6 +168,8 @@ def workbook_bytes(db):
         )
     assumptions = book.create_sheet("Assumptions")
     assumptions.append(["product", "field", "value", "source", "confidence"])
+    if cut:
+        assumptions.append(["", "newest_history_rows", MAX_HISTORY_ROWS, "export", "older days are in the CSV export"])
     for item in profile["products"]:
         for field in ("typical_produced", "typical_sold", "typical_remaining", "shelf_life_days"):
             assumptions.append(

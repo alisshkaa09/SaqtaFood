@@ -1,0 +1,2 @@
+.image { display: block; object-fit: contain; filter: drop-shadow(0 8px 7px #2a170533); }
+.letter { display: grid; place-items: center; border-radius: 30%; background: var(--color-crumb); color: var(--color-warn); font-family: var(--font-display); font-weight: 650; }

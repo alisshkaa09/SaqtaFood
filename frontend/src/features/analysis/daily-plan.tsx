@@ -94,7 +94,7 @@ export function DailyPlan({ report }: { report: AnalysisReport }) {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h3 className="text-lg font-semibold">{t("План по дням")}</h3>
-          <p className="mt-1 max-w-2xl text-xs leading-5 muted">
+          <p className="mt-1 max-w-2xl text-sm leading-5 muted">
             {t("Выберите день и точку, чтобы подготовить план смены. CSV содержит только видимые строки этого расчёта.")}
           </p>
         </div>
@@ -128,10 +128,10 @@ export function DailyPlan({ report }: { report: AnalysisReport }) {
         </Field>
       </div>
       <div className="my-4 flex flex-wrap items-center gap-2">
-        <button type="button" className="btn-secondary aria-pressed:border-[#237a57] aria-pressed:bg-[#eaf3e6]" aria-pressed={selectedDay === dates[0]} onClick={() => setDay(dates[0])}>
+        <button type="button" className="btn-secondary aria-pressed:border-accent aria-pressed:bg-tint" aria-pressed={selectedDay === dates[0]} onClick={() => setDay(dates[0])}>
           {t("Первый день")}
         </button>
-        <button type="button" className="btn-secondary aria-pressed:border-[#237a57] aria-pressed:bg-[#eaf3e6]" aria-pressed={!selectedDay} onClick={() => setDay("")}>
+        <button type="button" className="btn-secondary aria-pressed:border-accent aria-pressed:bg-tint" aria-pressed={!selectedDay} onClick={() => setDay("")}>
           {t("Весь период")}
         </button>
         {(search || location || sort !== "product") && (
@@ -139,7 +139,7 @@ export function DailyPlan({ report }: { report: AnalysisReport }) {
             {t("Сбросить фильтры плана")}
           </button>
         )}
-        <p className="text-xs muted" role="status">{t("Строк в плане")}: {rows.length}</p>
+        <p className="text-sm muted" role="status">{t("Строк в плане")}: {rows.length}</p>
       </div>
       {error && <Notice kind="error">{t(error)}</Notice>}
       {rows.length ? (
@@ -149,7 +149,7 @@ export function DailyPlan({ report }: { report: AnalysisReport }) {
             <tbody>{rows.map((row) => (
               <tr key={`${row.product_id}:${row.location_id}:${row.date}`}>
                 <td className="whitespace-nowrap">{dateLabel(row.date)}</td>
-                <th scope="row" className="text-left font-medium">{row.product_name}<span className="ml-1 text-xs font-normal muted">({t(row.unit)})</span></th>
+                <th scope="row" className="text-left font-medium">{row.product_name}<span className="ml-1 text-sm font-normal muted">({t(row.unit)})</span></th>
                 <td>{row.location_name}</td>
                 <td>{number(row.demand, 2)}</td>
                 <td>{row.production === null ? "—" : number(row.production, 2)}</td>
@@ -160,8 +160,8 @@ export function DailyPlan({ report }: { report: AnalysisReport }) {
           </table>
         </div>
       ) : <Notice>{t("Нет строк по выбранным фильтрам. Измените день, товар или точку.")}</Notice>}
-      <p className="mt-3 text-xs leading-5 muted">{t("Прочерк означает, что значение не рассчитано. Оценка по анкете не заменяет прогноз по истории продаж.")}</p>
-      {missing > 0 && <p className="mt-2 text-xs muted">{t("Без дневного расчёта")}: {missing}. {t("Причины указаны в карточках товаров ниже.")}</p>}
+      <p className="mt-3 text-sm leading-5 muted">{t("Прочерк означает, что значение не рассчитано. Оценка по анкете не заменяет прогноз по истории продаж.")}</p>
+      {missing > 0 && <p className="mt-2 text-sm muted">{t("Без дневного расчёта")}: {missing}. {t("Причины указаны в карточках товаров ниже.")}</p>}
     </Card>
   );
 }

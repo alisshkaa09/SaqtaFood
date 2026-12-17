@@ -1,7 +1,8 @@
+from collections import defaultdict
 from datetime import timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import today_local
@@ -9,6 +10,8 @@ from app.db.session import require_row
 from app.models import BakeryLocation, InventorySnapshot, Product, ProductionRecord, SalesRecord, WasteRecord
 from app.schemas import RecordCreate
 
+# A catalog of one organization. Larger ones only make every screen slow.
+MAX_PRODUCTS = 3000
 RECORD_MODELS = {"production": ProductionRecord, "sales": SalesRecord, "waste": WasteRecord}
 
 
@@ -45,7 +48,8 @@ def validate_date(value):
         raise HTTPException(422, "Дата записи должна быть в пределах последних 10 лет")
 
 
-def create_record(db: Session, payload: RecordCreate):
+def create_record(db: Session, payload: RecordCreate, check=True):
+    """`check=False` is for a whole file: the caller validates each ledger once, after the last row."""
     validate_date(payload.date)
     product = require_row(db, Product, payload.product_id, "Товар")
     adjust_stock(db, payload.product_id, payload.location_id, payload.quantity if payload.kind == "production" else -payload.quantity)
@@ -57,7 +61,8 @@ def create_record(db: Session, payload: RecordCreate):
     row = RECORD_MODELS[payload.kind](**fields)
     db.add(row)
     db.flush()
-    validate_ledger(db, payload.product_id, payload.location_id)
+    if check:
+        validate_ledger(db, payload.product_id, payload.location_id)
     return row
 
 
@@ -94,6 +99,23 @@ def history_rows(db: Session, product_id: int, location_id: int) -> list[dict]:
         for row in db.scalars(select(model).where(model.product_id == product_id, model.location_id == location_id).order_by(model.date)):
             data.setdefault(row.date, {"date": row.date, "production": 0, "sales": 0, "waste": 0})[name] += row.quantity
     return [data[key] for key in sorted(data)]
+
+
+def daily_sales(db: Session, location_id: int | None = None) -> dict[tuple[int, int], list[dict]]:
+    """Sold pieces by day for every product and place that has any, read in two queries."""
+    from app.models import ForecastObservation
+
+    ledger = select(SalesRecord.product_id, SalesRecord.location_id, SalesRecord.date, func.sum(SalesRecord.quantity)).group_by(
+        SalesRecord.product_id, SalesRecord.location_id, SalesRecord.date)
+    observed = select(ForecastObservation.product_id, ForecastObservation.location_id, ForecastObservation.date, ForecastObservation.sold)
+    if location_id is not None:
+        ledger, observed = ledger.where(SalesRecord.location_id == location_id), observed.where(ForecastObservation.location_id == location_id)
+    days = defaultdict(dict)
+    # An imported day total replaces the ledger of that day, as in sales_history_rows.
+    for query in (ledger, observed):
+        for product, place, day, sold in db.execute(query):
+            days[(product, place)][day] = int(sold)
+    return {pair: [{"date": day, "sales": rows[day]} for day in sorted(rows)] for pair, rows in days.items()}
 
 
 def sales_history_rows(db: Session, product_id: int, location_id: int) -> list[dict]:

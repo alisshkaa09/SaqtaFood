@@ -12,8 +12,12 @@ Backend читает `backend/.env`, когда запускается из па
 | `AUTH_SESSION_HOURS` | `168`; срок действия сессии |
 | `AUTH_REGISTRATION_ENABLED` | `true`; разрешить регистрацию |
 | `ADMIN_TOKEN` | пусто — `/api/admin/*` отключён; задайте отдельный случайный секрет для оператора |
+| `OPERATOR_EMAIL` | пусто; почта команды для писем о заявках, жалобах и новых ошибках сервера |
+| `SUPPORT_CONTACT` | пусто; контакт, который видит человек, если не может войти |
+| `SAVE_MIN_PARTNERS` | `5`; сколько подтверждённых пекарен нужно, чтобы Save объявил себя открытым |
+| `CLIENT_IP_HEADER` | пусто; заголовок с адресом посетителя за прокси хостинга, на Render `CF-Connecting-IP` |
 | `RATE_LIMIT_ENABLED` | `true`; ограничение попыток |
-| `RATE_LIMIT_MAX_KEYS` | `10000`; максимум ключей лимитера в памяти |
+| `RATE_LIMIT_MAX_KEYS` | `10000`; максимум ключей лимитера в памяти; когда место кончается, забывается самый старый |
 | `RATE_LIMIT_PICKUP_MAX_ATTEMPTS` | `5`; попыток ввода кода выдачи для одного заказа |
 | `RATE_LIMIT_PICKUP_WINDOW_SECONDS` | `300`; окно ограничения кода, секунды |
 | `LOGIN_MAX_ATTEMPTS` | `10`; попыток входа для IP и для email |
@@ -31,6 +35,5 @@ Backend читает `backend/.env`, когда запускается из па
 Лимитер живёт в памяти одного процесса и сбрасывается при перезапуске. Ответ при превышении — `429` с `Retry-After`.
 Операторские запросы ограничены 60 попытками в минуту на IP.
 
-Админ-API: `Authorization: Bearer <ADMIN_TOKEN>`, методы `GET /api/admin/pending`, `POST /api/admin/approve`,
-`POST /api/admin/reset-password`. Сброс пароля завершает все сессии пользователя. Подробнее — [OPERATOR.md](OPERATOR.md)
-и `scripts/saqta_operator.py`.
+Админ-API: `Authorization: Bearer <ADMIN_TOKEN>`. Обычно им пользуются через страницу `/admin` на сайте,
+запасной способ — `scripts/saqta_operator.py`. Подробнее — [OPERATOR.md](OPERATOR.md).

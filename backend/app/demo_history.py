@@ -15,7 +15,10 @@ PAYDAYS = (10, 25)
 
 def kz_holidays(year: int) -> set[date]:
     """Public holidays of Kazakhstan (without weekend transfers)."""
-    fixed = [(1, 1), (1, 2), (3, 8), (3, 21), (3, 22), (3, 23), (5, 1), (5, 7), (5, 9), (7, 6), (8, 30), (10, 25), (12, 16)]
+    fixed = [(1, 1), (1, 2), (3, 8), (3, 21), (3, 22), (3, 23), (5, 1), (5, 7), (5, 9), (7, 6), (10, 25), (12, 16)]
+    # Constitution Day moved from 30 August to 15 March by the law of 11 June 2026; 2026 had neither.
+    if year != 2026:
+        fixed.append((8, 30) if year < 2026 else (3, 15))
     days = {date(year, month, day) for month, day in fixed}
     if year in KURBAN_AIT:
         days.add(KURBAN_AIT[year])

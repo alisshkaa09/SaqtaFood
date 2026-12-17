@@ -3,16 +3,17 @@
 No source file is persisted. Survey answers are never converted to sales.
 """
 import csv
+from collections import defaultdict
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 import hashlib
+from functools import lru_cache
 import io
 import json
 from pathlib import Path
 import re
 from typing import Literal
 import unicodedata
-from zipfile import ZipFile
 
 from fastapi import HTTPException
 import openpyxl
@@ -23,13 +24,13 @@ from sqlalchemy.orm import Session
 
 from app.models import ApplicationSettings, BakeryLocation, ImportBatch, ImportFingerprint, InventorySnapshot, Product
 from app.schemas import Input, RecordCreate
-from app.services.inventory import RECORD_MODELS, create_record, history_rows, validate_date
+from app.services.inventory import RECORD_MODELS, create_record, history_rows, validate_date, validate_ledger
+from app.services.table_files import check_text, check_workbook, delimiter
 
 MAX_BYTES = 2 * 1024 * 1024
 MAX_ROWS = 5000
 MAX_COLUMNS = 80
 MAX_SHEETS = 25
-MAX_XLSX_EXPANDED_BYTES = 32 * 1024 * 1024
 FIELDS = {"date", "quantity", "kind", "product", "location", "unit", "unit_price_kzt", "reason"}
 ALIASES = {
     "date": {"date", "дата", "дата продажи", "күн", "күні", "сату күні"}, "quantity": {"quantity", "количество", "кол-во", "продано"},
@@ -55,8 +56,13 @@ class ImportOptions(Input):
     source_label: str = Field(default="", max_length=120)
 
 
+@lru_cache(maxsize=4096)
+def clean(value: str) -> str:
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", value)).strip()
+
+
 def text(value) -> str:
-    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", str(value))).strip() if value is not None else ""
+    return clean(str(value)) if value is not None else ""
 
 
 def key(value) -> str:
@@ -89,25 +95,18 @@ def read_tables(content: bytes, filename: str):
                     decoded, encoding = content.decode('cp1251'), 'Windows-1251'
             if '\x00' in decoded:
                 raise UnicodeDecodeError('utf-8', content, 0, 1, 'binary input')
-            try:
-                dialect = csv.Sniffer().sniff(decoded[:4096], delimiters=",;\t")
-            except csv.Error:
-                dialect = csv.excel
-            reader = csv.reader(io.StringIO(decoded), dialect, strict=True)
+            reader = csv.reader(io.StringIO(decoded), delimiter=delimiter(decoded), skipinitialspace=True, strict=True)
             rows = []
             for row in reader:
                 rows.append(row)
-                if len(rows) > MAX_ROWS + 1:
-                    raise HTTPException(422, "Допустимо не более 5000 строк на листе")
+                if len(rows) > MAX_ROWS + 1 or len(row) > MAX_COLUMNS:
+                    raise HTTPException(422, "Допустимо не более 5000 строк и 80 столбцов на листе")
             raw_sheets = [("CSV", rows)]
         except (UnicodeDecodeError, csv.Error):
             raise HTTPException(422, "Нужен корректный CSV UTF-8 с разделителем запятая, точка с запятой или табуляция")
     elif suffix == ".xlsx":
+        check_workbook(content)
         try:
-            with ZipFile(io.BytesIO(content)) as archive:
-                info = archive.infolist()
-                if len(info) > 2000 or sum(item.file_size for item in info) > MAX_XLSX_EXPANDED_BYTES:
-                    raise HTTPException(413, "Распакованный XLSX превышает безопасный размер")
             workbook = openpyxl.load_workbook(io.BytesIO(content), read_only=True, data_only=False, keep_links=False)
             try:
                 if len(workbook.worksheets) > MAX_SHEETS:
@@ -129,6 +128,7 @@ def read_tables(content: bytes, filename: str):
         raise HTTPException(422, "Поддерживаются только CSV и XLSX; старый XLS и XLSM не поддерживаются")
     tables = []
     for name, rows in raw_sheets:
+        check_text(rows)
         if not rows:
             tables.append({"name": name, "columns": [], "rows": [], "row_count": 0, "blank_rows_skipped": 0})
             continue
@@ -221,14 +221,24 @@ def unit_key(value):
     return "шт" if normalized in {"шт", "штука", "штук", "штуки", "pcs", "pc", "unit", "units", "дана"} else normalized
 
 
-def resolve(value, default_id, objects, label):
+class Catalog:
+    """Products or places by number and by name: names are compared once, not for every row of a file."""
+
+    def __init__(self, objects):
+        self.ids, self.names = {}, defaultdict(list)
+        for obj in objects:
+            self.ids[obj.id] = obj
+            self.names[key(obj.name)].append(obj)
+
+
+def resolve(value, default_id, catalog: Catalog, label):
     raw = text(value)
     if not raw:
-        matches = [obj for obj in objects if obj.id == default_id] if default_id else []
-    elif re.fullmatch(r"\d+", raw):
-        matches = [obj for obj in objects if obj.id == int(raw)]
+        matches = [catalog.ids[default_id]] if default_id in catalog.ids else []
+    elif re.fullmatch(r"[0-9]{1,18}", raw):
+        matches = [catalog.ids[int(raw)]] if int(raw) in catalog.ids else []
     else:
-        matches = [obj for obj in objects if key(obj.name) == key(raw)]
+        matches = catalog.names.get(key(raw), [])
     if len(matches) != 1:
         raise ValueError(f"{label}: неизвестное или неоднозначное значение. Выберите существующий ID или точное название")
     return matches[0]
@@ -281,8 +291,8 @@ def prepare(db: Session, content: bytes, filename: str, options: ImportOptions):
     if table["blank_rows_skipped"]:
         warnings.append(f"Пропущено полностью пустых строк на выбранном листе: {table['blank_rows_skipped']}. Непустые строки не удалялись.")
     warnings.append("Повтор определяется по смыслу строки, независимо от имени файла. Намеренно одинаковые операции нужно объединить или проверить вручную; нулевые количества не меняются и не пропускаются молча.")
-    products = list(db.scalars(select(Product).where(Product.bakery_id == settings.bakery_id)))
-    locations = list(db.scalars(select(BakeryLocation).where(BakeryLocation.bakery_id == settings.bakery_id)))
+    products = Catalog(db.scalars(select(Product).where(Product.bakery_id == settings.bakery_id)))
+    locations = Catalog(db.scalars(select(BakeryLocation).where(BakeryLocation.bakery_id == settings.bakery_id)))
     seen, known = set(), set(db.scalars(select(ImportFingerprint.fingerprint).where(ImportFingerprint.bakery_id == settings.bakery_id)))
     header_errors = bool(errors)
     catalog_price_rows, unknown_cost_rows, unknown_weight_rows, unused_price_rows = [], [], [], []
@@ -336,9 +346,10 @@ def prepare(db: Session, content: bytes, filename: str, options: ImportOptions):
         warnings.append(f"В {len(unused_price_rows)} строках производства/списания цена продажи не применяется и не сохраняется как цена учётной записи; себестоимость списаний берётся отдельно из каталога.")
     # Validate ledger/available balance in memory. Preview must never write stock.
     ready = [entry for entry in entries if entry["status"] == "ready"]
-    pairs = {(entry["payload"].product_id, entry["payload"].location_id) for entry in ready}
-    for product_id, location_id in pairs:
-        pair = [entry for entry in ready if (entry["payload"].product_id, entry["payload"].location_id) == (product_id, location_id)]
+    pairs = defaultdict(list)
+    for entry in ready:
+        pairs[(entry["payload"].product_id, entry["payload"].location_id)].append(entry)
+    for (product_id, location_id), pair in pairs.items():
         daily = {row["date"]: row["production"] - row["sales"] - row["waste"] for row in history_rows(db, product_id, location_id)}
         delta = 0
         for entry in pair:
@@ -409,8 +420,10 @@ def commit_import(db: Session, content: bytes, filename: str, options: ImportOpt
             identity = ImportFingerprint(bakery_id=settings.bakery_id, batch_id=batch.id, fingerprint=entry["fingerprint"], record_kind=entry["payload"].kind, record_id=0)
             db.add(identity)
             db.flush()
-            record = create_record(db, entry["payload"])
+            record = create_record(db, entry["payload"], check=False)
             identity.record_id = record.id
+        for product_id, location_id in {(entry["payload"].product_id, entry["payload"].location_id) for entry in ready}:
+            validate_ledger(db, product_id, location_id)
         db.commit()
     except IntegrityError:
         db.rollback()

@@ -8,10 +8,14 @@ const SESSION_KEY = `saqta.session.v1:${API_URL}`;
 export const SESSION_EVENT = "saqta:session-updated";
 export function sessionToken(): string | null {
   if (typeof window === "undefined") return null;
-  try { return window.sessionStorage.getItem(SESSION_KEY); } catch { return null; }
+  try { return window.sessionStorage.getItem(SESSION_KEY) ?? window.localStorage.getItem(SESSION_KEY); } catch { return null; }
 }
-export function setSessionToken(token: string | null) {
-  try { if (token) window.sessionStorage.setItem(SESSION_KEY, token); else window.sessionStorage.removeItem(SESSION_KEY); }
+/** By default the session lives until the tab closes; "remember" keeps it on this device until it expires on the server. */
+export function setSessionToken(token: string | null, remember = false) {
+  try {
+    window.sessionStorage.removeItem(SESSION_KEY); window.localStorage.removeItem(SESSION_KEY);
+    if (token) (remember ? window.localStorage : window.sessionStorage).setItem(SESSION_KEY, token);
+  }
   catch { throw new Error("Браузер не разрешает хранить сеанс. Разрешите sessionStorage для входа."); }
   window.dispatchEvent(new Event(SESSION_EVENT));
 }
@@ -19,7 +23,8 @@ function authenticatedHeaders(init: RequestInit): Headers {
   const headers = new Headers(init.headers);
   if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   const token = sessionToken();
-  if (token) headers.set("Authorization", `Bearer ${token}`);
+  // The operator page signs its own requests.
+  if (token && !headers.has("Authorization")) headers.set("Authorization", `Bearer ${token}`);
   return headers;
 }
 export class ApiError extends Error {
@@ -136,6 +141,19 @@ export function useReference() {
 }
 export function defaultPeriod(days = 30) { const end = new Date(); const start = new Date(); start.setDate(start.getDate() - days + 1); const fmt = (date: Date) => date.toLocaleDateString("en-CA", { timeZone: "Asia/Qyzylorda" }); return { start: fmt(start), end: fmt(end) }; }
 export async function downloadCsv(params: Record<string, string | number | undefined> = {}) { const token = sessionToken(); const response = await fetch(`${API_URL}/export${query(params)}`, ...(token ? [{ headers: { Authorization: `Bearer ${token}` } }] as const : [])); if (!response.ok) throw new Error("Не удалось выгрузить CSV. Проверьте вход и права доступа."); const blob = await response.blob(); const url = URL.createObjectURL(blob); const anchor = document.createElement("a"); anchor.href = url; anchor.download = "SaqtaFood-records.csv"; anchor.click(); URL.revokeObjectURL(url); }
+
+/** Private pictures need the session header, so a plain <img src> cannot load them. */
+export async function fetchBlob(path: string, headers: HeadersInit = {}) {
+  const response = await fetch(`${API_URL}${path}`, { headers: authenticatedHeaders({ headers }), cache: 'no-store' });
+  if (!response.ok) throw new ApiError('Не удалось скачать файл. Проверьте вход и повторите.', response.status);
+  return response.blob();
+}
+/** Only the error name and the page: no text that could hold someone's data. */
+export function reportPageError(name: string) {
+  const page = window.location.pathname.replace(/[^a-z/-]/g, '').slice(0, 120) || '/';
+  fetch(`${API_URL}/client-errors`, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: name.replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 80) || 'Error', page }) }).catch(() => { /* Reporting must never add a second error. */ });
+}
 
 export async function downloadFile(path: string, filename: string) {
   const response = await fetch(`${API_URL}${path}`, { headers: authenticatedHeaders({}), cache: 'no-store' });
