@@ -136,6 +136,24 @@ describe("verified import workflow", () => {
     expect(options.date_format).toBe("dmy");
   });
 
+  it("takes the date format the server found, and the person's own choice wins", async () => {
+    const { requests } = mockImportApi({ inspected: { sheets: [{ name: "CSV", columns, row_count: 1, dmy_columns: ["date"] }] } });
+    const sent = () => (JSON.parse(String(requests.at(-1)!.body.get("options"))) as ImportOptions).date_format;
+    const user = userEvent.setup();
+    render(<ImportWorkflow />);
+    await acknowledge(user);
+    await upload(user);
+    const format = screen.getByRole("combobox", { name: "Формат текстовых дат" });
+    expect(format).toHaveValue("dmy");
+    await user.click(screen.getByRole("button", { name: "Проверить и показать строки" }));
+    await screen.findByRole("button", { name: "Подтвердить импорт" });
+    expect(sent()).toBe("dmy");
+    await user.selectOptions(format, "iso");
+    await user.click(screen.getByRole("button", { name: "Проверить и показать строки" }));
+    await screen.findByRole("button", { name: "Подтвердить импорт" });
+    expect(sent()).toBe("iso");
+  });
+
   it("reports repeated records without creating a misleading import action", async () => {
     const { requests } = mockImportApi({ checked: { valid_rows: 0, duplicate_rows: 1, can_commit: false, preview_rows: [{ row: 2, status: "duplicate", record }] } });
     const user = userEvent.setup();

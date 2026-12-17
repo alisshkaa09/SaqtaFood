@@ -107,6 +107,28 @@ def test_dates_numbers_names_and_units_require_explicit_format(database):
         assert not preview_import(db, csv_data(row(unit="кг")), "wrong.csv", options())["can_commit"]
 
 
+def test_day_first_dates_are_recognised_by_column(database):
+    def found(*days, name="sales.csv"):
+        content = "Дата,Товар,Продано\n" + "\n".join(f"{day},Круассан,7" for day in days)
+        with database() as db:
+            return inspect_file(db, content.encode(), name, "demo")["sheets"][0]["dmy_columns"]
+
+    assert found("01.12.2026", "2.12.2026") == ["Дата"]
+    assert found("13/12/2026") == ["Дата"]
+    assert found("2026-12-01", "2026-12-02") == []
+    # One "total" line or one odd date does not change the format of the whole column.
+    assert found("01.12.2026", "02.12.2026", "2026-12-03", "Итого") == ["Дата"]
+    assert found("вчера", "12.2026") == []
+    # Real dates of Excel need no format at all.
+    book = openpyxl.Workbook()
+    book.active.append(["Дата", "Товар", "Продано"])
+    book.active.append([datetime(2026, 12, 1), "Круассан", 7])
+    stream = io.BytesIO()
+    book.save(stream)
+    with database() as db:
+        assert inspect_file(db, stream.getvalue(), "sales.xlsx", "demo")["sheets"][0]["dmy_columns"] == []
+
+
 def test_missing_identity_and_unmapped_defaults_are_not_invented(database):
     with database() as db:
         preview = preview_import(db, csv_data(row(product=999999)), "unknown.csv", options())

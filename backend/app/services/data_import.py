@@ -38,6 +38,7 @@ ALIASES = {
     "location": {"location", "location_id", "location_name", "точка", "филиал", "орын", "нүкте", "дүкен"}, "unit": {"unit", "единица", "ед. изм.", "өлшем бірлігі", "бірлік"},
     "unit_price_kzt": {"unit_price_kzt", "цена", "цена ₸", "цена kzt", "price", "баға", "бағасы"}, "reason": {"reason", "причина"},
 }
+DAY_FIRST, ISO_DATE = re.compile(r"\d{1,2}[./]\d{1,2}[./]\d{4}"), re.compile(r"\d{4}-\d{2}-\d{2}")
 KIND_ALIASES = {"production": "production", "производство": "production", "выпуск": "production", "sales": "sales", "продажи": "sales", "продажа": "sales", "waste": "waste", "списание": "waste", "списания": "waste"}
 
 
@@ -153,6 +154,17 @@ def suggested_mapping(columns):
     return {field: matches[0] for field, aliases in ALIASES.items() if len(matches := [column for column in columns if key(column) in aliases]) == 1}
 
 
+def dmy_columns(table):
+    """Columns whose text dates look like 01.12.2026: the screen then picks this format by itself."""
+    found = []
+    for column in table["columns"]:
+        values = [value.strip() for _, row in table["rows"] if isinstance(value := row[column], str)]
+        day_first = sum(bool(DAY_FIRST.fullmatch(value)) for value in values)
+        if day_first > sum(bool(ISO_DATE.fullmatch(value)) for value in values):
+            found.append(column)
+    return found
+
+
 def classification(columns):
     if sum("?" in column or bool(re.match(r"\d+\.", column)) for column in columns) >= 3:
         return "survey"
@@ -167,7 +179,8 @@ def inspect_file(db: Session, content: bytes, filename: str, source_origin: str)
     from app.services.observation_import import observation_mapping
     observed_mapping = observation_mapping(selected["columns"])
     return {"file_sha256": hashlib.sha256(content).hexdigest(), "workspace_mode": settings.workspace_mode,
-            "source_origin": source_origin, "sheets": [{**{k: table[k] for k in ("name", "columns", "row_count")}, "mapping": observation_mapping(table["columns"])} for table in tables],
+            "source_origin": source_origin, "sheets": [{**{k: table[k] for k in ("name", "columns", "row_count")}, "mapping": observation_mapping(table["columns"]),
+                        "dmy_columns": dmy_columns(table)} for table in tables],
             "selected_sheet": selected["name"], "columns": selected["columns"],
             "sample_rows": [{"row": number, "values": {field: text(value) for field, value in row.items()}} for number, row in selected["rows"][:5]],
             "warnings": [f"Лист «{table['name']}»: пропущено полностью пустых строк — {table['blank_rows_skipped']}." for table in tables if table["blank_rows_skipped"]],
@@ -205,7 +218,7 @@ def parse_date(value, date_format):
         raw = text(value)
         try:
             if date_format == "iso":
-                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
+                if not ISO_DATE.fullmatch(raw):
                     raise ValueError
                 parsed = date.fromisoformat(raw)
             else:

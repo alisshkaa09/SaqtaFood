@@ -4,6 +4,7 @@ import { Check, FileSpreadsheet, LoaderCircle, Upload } from "lucide-react";
 import { useI18n } from "@/components/language-provider";
 import { Field, Notice } from "@/components/ui";
 import { api, errorMessage } from "@/lib/api";
+import { dateFormatOf, type DateFormat } from "@/lib/import-dates";
 import type { ImportCommit, ImportPreview } from "@/types/imports";
 import type { AnalysisState, Profile } from "./types";
 import styles from "./wizard.module.css";
@@ -12,6 +13,7 @@ type Sheet = {
   columns: string[];
   row_count: number;
   mapping: Record<string, string>;
+  dmy_columns?: string[];
 };
 type Inspection = {
   sheets: Sheet[];
@@ -57,7 +59,7 @@ export function ImportData({
     [error, setError] = useState(""),
     [pending, setPending] = useState(false),
     [over, setOver] = useState(false),
-    [dateFormat, setDateFormat] = useState("iso"),
+    [pickedFormat, setPickedFormat] = useState<DateFormat | "">(""),
     [numberFormat, setNumberFormat] = useState("dot"),
     [location, setLocation] = useState(
       state.locations.length === 1 ? String(state.locations[0].id) : "",
@@ -65,6 +67,7 @@ export function ImportData({
     [product, setProduct] = useState(""),
     [create, setCreate] = useState(true),
     [unit, setUnit] = useState("");
+  const dateFormat = dateFormatOf(pickedFormat, inspection?.sheets.find((s) => s.name === sheet)?.dmy_columns, mapping.date);
   function invalidate() {
     setPreview(null);
     setConfirmed(false);
@@ -74,6 +77,7 @@ export function ImportData({
   async function inspect(selected: File | undefined) {
     if (!selected) return;
     invalidate();
+    setPickedFormat("");
     setFile(null);
     setInspection(null);
     if (selected.size > 2 * 1024 * 1024) {
@@ -257,6 +261,7 @@ export function ImportData({
                 disabled={pending}
                 onChange={(e) => {
                   setSheet(e.target.value);
+                  setPickedFormat("");
                   setMapping(
                     inspection.sheets.find((s) => s.name === e.target.value)
                       ?.mapping || {},
@@ -326,7 +331,7 @@ export function ImportData({
                   className="field"
                   disabled={pending}
                   onChange={(e) => {
-                    setDateFormat(e.target.value);
+                    setPickedFormat(e.target.value as DateFormat);
                     invalidate();
                   }}
                 >

@@ -5,7 +5,7 @@ export type ImportTarget = "date" | "quantity" | "sold" | "remaining" | "produce
 export type ImportMode = "ledger" | "observations";
 export type ColumnMapping = Partial<Record<ImportTarget, string>>;
 export type ImportClassification = "survey" | "daily_records_candidate" | "unclassified";
-export type ImportSheet = { name: string; columns: string[]; row_count: number };
+export type ImportSheet = { name: string; columns: string[]; row_count: number; dmy_columns?: string[] };
 export type ImportInspection = {
   file_sha256: string;
   workspace_mode: SourceOrigin;

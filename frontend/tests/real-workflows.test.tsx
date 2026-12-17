@@ -142,6 +142,7 @@ describe.each(["ru", "kk", "en"] as const)(
                     row_count: 1,
                     columns: ["date", "product", "sold"],
                     mapping: { date: "date", product: "product", sold: "sold" },
+                    dmy_columns: ["date"],
                   },
                 ],
               }),
@@ -237,6 +238,8 @@ describe.each(["ru", "kk", "en"] as const)(
       expect(body.get("confirm")).toBe("IMPORT SAQTA");
       expect(JSON.parse(String(body.get("options")))).toMatchObject({
         source_origin: "real",
+        // Named by the server: the baker does not have to look for this setting.
+        date_format: "dmy",
         default_unit: "g",
         create_products: true,
         default_location_id: 4,
